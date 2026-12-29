@@ -1,2 +1,134 @@
 # gen5w-USB-Ethernet
-Wired internet for Hyundai/Kia Gen5W head units through a USB Ethernet adapter, alongside wireless CarPlay. NEMESIS package, alpha.
+
+**1.0-alpha**, a [NEMESIS](https://github.com/xwtk/hmg_nemesis) package
+
+Wired internet for the head unit through a USB Ethernet adapter, by DHCP, next to wireless CarPlay.
+For kernel `3.18.24-tcc` on `tcc803x` (EV6, Ioniq 5) and `tcc897x`.
+
+**Status: tested in an emulator only.** The drivers load in the same kernel version and everything around them is
+tested (`test.sh`), but no real adapter and no real car has run this yet.
+
+> [!WARNING]
+> **Use at your own risk.** This changes software in your car and runs as root on its head unit.
+>
+> - It can break features, make the head unit unusable ("brick" it) or affect other systems in the car.
+> - It may void your warranty, or breach Kia, Hyundai, Genesis or connected service terms, which can end those services.
+> - Install and set it up only while parked. Never let it distract you from driving.
+> - Follow your local laws, and know how to restore your head unit before you start.
+>
+> It is provided as is, without any warranty. You alone are responsible for what you install, and the authors and
+> contributors are not liable for any damage, loss, injury or cost that results.
+>
+> This is an independent project. It is not affiliated with, endorsed by or supported by Hyundai Motor Group, Hyundai,
+> Kia, Genesis, Apple, Google, Realtek, ASIX or the NEMESIS project. Names and trademarks belong to their owners.
+
+## Adapters
+
+| Chip | Speed | Examples |
+| --- | --- | --- |
+| Realtek RTL8153 (`0bda:8153`), **recommended** | 1 Gbit | TP-Link UE300 (`2357:0601`) |
+| Realtek RTL8152, RTL8156 | 100 Mbit, 2.5 Gbit | `0bda:8152`, `0bda:8156` |
+| ASIX AX88179, AX88178A, AX88772 | up to 1 Gbit | `0b95:1790`, `0b95:178a`, `0b95:772b` |
+
+Makers change chips between revisions, so check the USB ID on a PC. The other end of the cable has to be a router
+(anything that hands out addresses). **Its range must not use 192.168.0.1 or 192.168.0.123**, the car's own addresses;
+192.168.8.x is a good choice.
+
+## Install
+
+1. Unzip `gen5w-usb-ethernet-1.0-alpha.zip` to the root of a FAT32 stick: `NEMESIS.data` and `packages/`.
+2. Parked, plug it into the USB data port and install through NEMESIS. Take the stick out.
+3. Plug in the adapter with the router on, and restart the head unit.
+4. Open **gen5w-USB-Ethernet** in NEMESIS Manager. *Connection* should say `Connected: <address>`.
+
+**Remove:** uninstall it in NEMESIS. **If the unit misbehaves:** unplug the adapter, restart, uninstall.
+
+## First test in the car
+
+1. Without the adapter: wireless CarPlay as always. *Connection* says `No adapter`.
+2. With it: *Connection* says `Connected`. Open a page in the Gen5W browser.
+3. Connect wireless CarPlay with the adapter in: audio, Siri, maps, then drive off and restart once.
+4. Check a Kia Connect feature, with the cable and without it. It uses the car's modem either way.
+5. Pull the adapter: within a few seconds the car is back on its own connection.
+
+If a step fails, press **Report** on the package's page and open an issue with the log (Manager, Logs, `usb-ethernet`).
+Read it first: it holds network addresses and names of apps.
+
+| *Connection* says | Meaning |
+| --- | --- |
+| No adapter | None plugged in, or its chip is not supported (the report lists USB IDs) |
+| Adapter found, no cable or the router is off | No link |
+| Cable connected, waiting for an address | The router does not answer DHCP |
+| Not connected: ... is the car's own address | Change the router's address range |
+
+## How it stays out of CarPlay's way
+
+- The adapter is `ethusb0`, never `ethN`. The car has an `eth0`, and Android manages names like that itself.
+- Its routes are in their own table (77). Rules send only what has no route of its own there, so the hotspot
+  (`wlan0`) and Kia's hosts on the modem keep theirs. The car's main table gets one line, a default route by the cable,
+  while it is connected.
+- Phones on the hotspot are not given this connection, and IPv6, which CarPlay uses, is off on `ethusb0`.
+- The adapter is hidden from Android's check for Android Auto phones on USB.
+- The firewall lets nothing start a connection into the car from the cable.
+
+## The modem guard
+
+Only the car's own software may use the built-in modem, with or without the cable. *Built-in modem* on the package's page
+should say `Only the car's own software may use it`. Leave NEMESIS's "Use built-in modem for network services" off.
+
+| | Cable in | No cable |
+| --- | --- | --- |
+| Kia's apps and Android's system users | modem | modem |
+| Added apps, NEMESIS Manager, root scripts, media players, Android's downloads | cable | refused |
+| Phones on the car's hotspot | refused | refused |
+
+What it cannot do:
+
+- **Changes inside Kia's own apps count as Kia's.** A package that patches a factory app, or an added app that runs as
+  Android's system user, looks like the car itself. The second kind is named in the log and the report.
+- **It starts late.** The rules go in some seconds after Android has started, so as not to disturb Android's own.
+- It is off while the service is stopped, and after uninstalling.
+- It sees only the head unit. The car's telematics unit has its own connection.
+- A root program that sends DNS queries itself, not through Android, is not stopped.
+
+If a Kia Connect feature fails, try *Let root programs use the modem*, then *Guard the built-in modem* off, to see which part
+it needs. The report counts what was refused.
+
+## Known limits
+
+- An app that asks Android "is there a network?" may hear "no" when the car's modem is off, although there is one.
+- IPv4 only.
+
+## Build
+
+Needs Ubuntu 24.04 on x86-64: a PC, a VM or WSL2. Keep the folder on the Linux side, not under `/mnt/c`.
+
+```sh
+sudo bash build/setup.sh    # once: compilers
+bash build.sh               # dist/gen5w-usb-ethernet-1.0-alpha.zip
+```
+
+Or with Docker: `docker build -t usbeth . && docker run --rm -v "$PWD:/src" usbeth`. (The Docker way has not been run.)
+
+Test without a car: an emulated ARM board with this kernel, a USB adapter, and stand-ins for the hotspot, `eth0`,
+the modem and a strict firewall.
+
+```sh
+sudo apt-get install qemu-system-arm cpio curl
+sudo bash test/setup.sh     # once
+sudo bash test.sh
+```
+
+`pkg/` is what goes on the car: `pkg/svc/ethernet.sh` is the connection, `pkg/svc/modem.sh` the guard. `build/patch_drivers.py` has every change to
+the drivers.
+
+## License and credits
+
+[GPL-2.0](LICENSE): use it, fork it and change it. If you pass on a changed
+version, pass on its source too.
+
+- Kernel configurations, build method and the USB hiding technique:
+  [HKG_Gen5W_Native_USB_WiFi](https://github.com/pratyaksh123/HKG_Gen5W_Native_USB_WiFi), built on
+  [GRT47's HKG USB Wi-Fi](https://github.com/GRT47/HKG_5W_USB_Wlan)
+- Drivers: Linux 3.18.24 and Realtek r8152 2.22.1. DHCP client: BusyBox 1.36.1. `build.sh` fetches their exact sources,
+  and each release has copies of them attached.
