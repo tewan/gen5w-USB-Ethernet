@@ -1,0 +1,52 @@
+#!/bin/bash
+# Makes what the emulator tests need in work/test: a 3.18.24 kernel for QEMU, a driver for its USB adapter, ARM test tools.
+# Run build.sh first. Needs: apt-get install qemu-system-arm cpio curl
+set -e
+root=$(cd "$(dirname "$0")/.." && pwd) work=${WORK:-$(cd "$(dirname "$0")/.." && pwd)/work}
+w=$work/test k=$w/linux
+mkdir -p "$w/debs"
+CROSS=arm-linux-gnueabi-
+mk() { make -s -C "$k" ARCH=arm CROSS_COMPILE=$CROSS CC=${CROSS}gcc-4.9 HOSTCFLAGS=-fcommon LOCALVERSION= "$@"; }
+if [ ! -f "$w/zImage" ]; then
+    rm -rf "$k"; cp -r "$work/linux" "$k"; rm -rf "$k/include/mach"
+    mk mrproper
+    # the car's configuration, on an emulated board
+    grep -vE 'CONFIG_(ARCH_TCC|TCC_|MACH_TCC|CROSS_COMPILE|ARCH_MULTIPLATFORM|CMDLINE|DEBUG_INFO|DEBUG_LL|EARLY_PRINTK|PCI|VIRTIO|NETFILTER_XT_MATCH_OWNER|USB_OHCI|DEBUG_ICEDCC|DEBUG_UART)' \
+        "$root/build/config_tcc803x.txt" > "$k/.config"
+    for o in ARCH_MULTIPLATFORM ARCH_MULTI_V7 ARCH_VIRT PCI PCI_HOST_GENERIC USB_OHCI_HCD USB_OHCI_HCD_PCI SERIAL_AMBA_PL011 \
+        SERIAL_AMBA_PL011_CONSOLE VIRTIO VIRTIO_PCI VIRTIO_NET NETFILTER_XT_MATCH_OWNER DEVTMPFS DUMMY BLK_DEV_INITRD RD_GZIP; do echo "CONFIG_$o=y"; done >> "$k/.config"
+    echo '# CONFIG_DEBUG_LL is not set' >> "$k/.config"
+    yes "" 2>/dev/null | mk oldconfig >/dev/null 2>&1 || true
+    # old section flags that a current assembler refuses
+    grep -rlE '#alloc' "$k/arch/arm" | xargs sed -i -E 's/, *#alloc, *#execinstr/, "ax"/; s/, *#alloc/, "a"/'
+    mk -j"$(nproc)" zImage > "$w/kernel.log" 2>&1 || { tail -20 "$w/kernel.log"; exit 1; }
+    cp "$k/arch/arm/boot/zImage" "$w/zImage"
+fi
+m=$w/cdc; rm -rf "$m"; mkdir "$m"
+cp "$k/drivers/net/usb/cdc_ether.c" "$root/build/gen5w.h" "$m/"
+python3 - "$m/cdc_ether.c" <<'P'
+import sys
+s = open(sys.argv[1]).read()
+for old, new in (("FLAG_ETHER | ", ""), ("static const struct driver_info\tcdc_info", "GEN5W_BIND(usbnet_cdc_bind)\nstatic const struct driver_info\tcdc_info"),
+                 (".bind =\t\tusbnet_cdc_bind", ".bind =\t\tusbnet_cdc_bind_named"),
+                 ("#include <linux/usb/usbnet.h>", '#include <linux/usb/usbnet.h>\n#include "gen5w.h"'),
+                 ("usbnet_probe,", "gen5w_probe,"), ("usbnet_disconnect,", "gen5w_disconnect,")):
+    assert old in s, old
+    s = s.replace(old, new, 1)
+open(sys.argv[1], "w").write(s)
+P
+echo 'obj-m := cdc_ether.o' > "$m/Makefile"
+mk M="$m" modules 2>&1 | grep -v 'Symbol version' || true
+cat > "$m/as.c" <<'C'
+#include <stdlib.h>
+#include <unistd.h>
+int main(int c, char **v) { return c < 3 || setgid(atoi(v[1])) || setuid(atoi(v[1])) || execv(v[2], v + 2); }
+C
+${CROSS}gcc -static -o "$w/as" "$m/as.c"
+base=http://ports.ubuntu.com/ubuntu-ports
+for c in main universe; do curl -sfL "$base/dists/noble/$c/binary-armhf/Packages.gz" | gzip -d; done > "$w/Packages"
+for p in iptables libxtables12 libip4tc2 libip6tc2 libc6 busybox-static mksh libmnl0 libnftnl11 libnetfilter-conntrack3 libnfnetlink0 libgcc-s1; do
+    f=$(grep -A40 -x "Package: $p" "$w/Packages" | grep -m1 '^Filename: '); f=${f#Filename: }
+    [ -f "$w/debs/${f##*/}" ] || curl -sfL -o "$w/debs/${f##*/}" "$base/$f"
+done
+echo ready

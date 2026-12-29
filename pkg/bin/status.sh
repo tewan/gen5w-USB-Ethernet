@@ -1,0 +1,33 @@
+#!/system/bin/sh
+# What the package's button shows, and the first thing to read when something is off.
+D=${0%/*}/..
+if [ -f "$D/run/status" ]; then cat "$D/run/status"; else echo "The service is not running"; fi
+if [ -f "$D/run/modem" ]; then echo "Modem: $(cat "$D/run/modem")"; fi
+for p in /sys/class/net/ethusb*; do
+    [ -d "$p" ] || continue
+    i=${p##*/}
+    read -r rx < "$p/statistics/rx_bytes"
+    read -r tx < "$p/statistics/tx_bytes"
+    echo "$i: received $((rx / 1024)) KB, sent $((tx / 1024)) KB"
+done
+if [ "$1" = -v ]; then
+    echo "--- adapters"; for d in /sys/bus/usb/devices/*/idVendor; do
+        [ -f "$d" ] || continue
+        read -r v < "$d"; read -r p < "${d%idVendor}idProduct"; echo "usb $v:$p"
+    done
+    grep -E '^(r8152|asix|ax88179_178a) ' /proc/modules
+    echo "--- addresses"; "$D/bin/busybox" ip -4 -o addr show
+    echo "--- rules"; "$D/bin/busybox" ip rule show
+    echo "--- main"; "$D/bin/busybox" ip route show
+    echo "--- wired"; "$D/bin/busybox" ip route show table 77
+    echo "--- modem guard (packets, bytes, rule)"; iptables -nvxL NEM_GUARD; ip6tables -nvxL NEM_GUARD
+    iptables -t mangle -nvxL NEM_KIA
+    echo "DNS by user:"; cat "$D/run/names"
+    echo "servers: $(getprop net.dns1) $(getprop net.rmnet0.dns1)"
+    echo "added apps with a system user:"; pm list packages -3 | while read -r l; do
+        while read -r n u _; do
+            if [ "$n" = "${l#package:}" ] && [ "$u" -lt 10000 ]; then echo "$n $u"; fi
+        done < /data/system/packages.list
+    done
+    echo "--- Android"; dumpsys connectivity 2>/dev/null | grep -iE 'active network|state: CONNECTED'
+fi

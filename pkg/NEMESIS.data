@@ -1,0 +1,62 @@
+[nemesis]
+version=1.2
+id=usb.ethernet
+name=gen5w-USB-Ethernet
+type=application
+package-version=1.0
+favicon=icon.png
+short-desc="Wired internet through a USB Ethernet adapter (alpha)"
+detailed-desc="Connects by itself (DHCP) when a Realtek or ASIX USB Ethernet adapter is plugged in. The CarPlay hotspot is not touched. Only the car's own software may use the built-in modem. Alpha version, at your own risk."
+os=any
+models=any
+preinstall=scripts/check.sh
+preuninstall=scripts/remove.sh
+
+[service.0]
+name=usb-ethernet
+kind=sh
+path=svc/ethernet.sh
+uid=root
+mode=restart
+
+[app.0]
+kind=sh
+path=bin/status.sh
+uid=root
+
+[setting.0]
+key=status
+type=info
+title=Connection
+summary=Starts with the service
+
+[setting.1]
+key=modem
+type=info
+title=Built-in modem
+summary=Starts with the service
+
+[setting.2]
+key=guard
+type=checkbox
+title=Guard the built-in modem
+summary=Only the car's own software, such as Kia Connect, may use it
+default=1
+applies=service
+
+[setting.3]
+key=root
+type=checkbox
+title=Let root programs use the modem
+summary=Only to try when a Kia Connect feature fails. NEMESIS scripts then can use it too
+default=0
+applies=service
+show-if=guard=1
+
+[setting.4]
+key=report
+type=button
+title=Report
+summary=Adapter, addresses and routes, written to this package's log
+button=Write
+run=scripts/report.sh

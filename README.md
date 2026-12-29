@@ -1,3 +1,5 @@
+<img src="pkg/icon.png" width="96" alt="">
+
 # gen5w-USB-Ethernet
 
 **1.0-alpha**, a [NEMESIS](https://github.com/xwtk/hmg_nemesis) package
@@ -124,7 +126,7 @@ the drivers.
 
 ## License and credits
 
-[GPL-2.0](LICENSE): use it, fork it and change it. If you pass on a changed
+Copyright (C) 2026 Tewan and contributors. [GPL-2.0](LICENSE): use it, fork it and change it. If you pass on a changed
 version, pass on its source too.
 
 - Kernel configurations, build method and the USB hiding technique:
