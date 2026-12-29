@@ -126,7 +126,9 @@ the drivers.
 
 ## License and credits
 
-Copyright (C) 2026 Tewan and contributors. [GPL-2.0](LICENSE): use it, fork it and change it. If you pass on a changed
+Idea by Tewan. Designed and written mostly with AI, and reviewed with limited knowledge.
+
+[GPL-2.0](LICENSE): use it, fork it and change it. If you pass on a changed
 version, pass on its source too.
 
 - Kernel configurations, build method and the USB hiding technique:
@@ -134,3 +136,4 @@ version, pass on its source too.
   [GRT47's HKG USB Wi-Fi](https://github.com/GRT47/HKG_5W_USB_Wlan)
 - Drivers: Linux 3.18.24 and Realtek r8152 2.22.1. DHCP client: BusyBox 1.36.1. `build.sh` fetches their exact sources,
   and each release has copies of them attached.
+
