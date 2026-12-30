@@ -39,9 +39,7 @@ users() { # sets kia and others: user ranges that may and may not
                 if [ "$uid" -lt 10000 ]; then say "Cannot keep $name off the modem: it runs as the car's own user $uid"; fi ;;
         esac
     done < /data/system/packages.list
-    kia=$SYSTEM others="1013 2000$added" from= u=10000
-    [ "$root" = 1 ] || others="0 $others"
-    [ "$root" = 1 ] && kia="0 $kia"
+    kia=$SYSTEM others="0 1013 2000$added" from= u=10000
     while [ $u -le 10999 ]; do
         ok=0
         case $good in *" $u "*) case $bad in *" $u "*) ;; *) ok=1 ;; esac ;; esac
@@ -119,7 +117,7 @@ servers() { # the modem's DNS servers
         a=$(getprop $k)
         case $a in
             ""|0.0.0.0|127.*|*[!0-9.]*) ;;
-            *) case " $found $dns $gw " in *" $a "*) ;; *) found="$found $a" ;; esac ;;
+            *) case " $found $dns $gw $lan " in *" $a "*) ;; *) found="$found $a" ;; esac ;;
         esac
     done
     echo $found
@@ -199,7 +197,6 @@ guard_status() {
     nemesis setting set --quiet usb.ethernet modem "$1" >/dev/null 2>&1
 }
 guard() { # every turn of the service; it acts when the connection changed, and looks every 30 s
-    if [ "$guarded" != 1 ]; then guard_status "Not guarded (switched off)"; return; fi
     if [ -z "$kia" ] && ! users; then
         # Android's package list is not there yet: the car's system users only, until it is
         kia=$SYSTEM others=

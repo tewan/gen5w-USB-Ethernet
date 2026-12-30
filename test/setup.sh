@@ -30,7 +30,9 @@ s = open(sys.argv[1]).read()
 for old, new in (("FLAG_ETHER | ", ""), ("static const struct driver_info\tcdc_info", "GEN5W_BIND(usbnet_cdc_bind)\nstatic const struct driver_info\tcdc_info"),
                  (".bind =\t\tusbnet_cdc_bind", ".bind =\t\tusbnet_cdc_bind_named"),
                  ("#include <linux/usb/usbnet.h>", '#include <linux/usb/usbnet.h>\n#include "gen5w.h"'),
-                 ("usbnet_probe,", "gen5w_probe,"), ("usbnet_disconnect,", "gen5w_disconnect,")):
+                 ("usbnet_probe,", "gen5w_probe,"), ("module_usb_driver(", "GEN5W_USB_DRIVER("),
+                 # by its ID, as the shipped drivers know their adapters, and not only by its class
+                 ("products[] = {", "products[] = {\n{ USB_DEVICE_AND_INTERFACE_INFO(0x0525, 0xa4a2, USB_CLASS_COMM, USB_CDC_SUBCLASS_ETHERNET, USB_CDC_PROTO_NONE),\n\t.driver_info = (unsigned long)&cdc_info },"), ("usbnet_disconnect,", "gen5w_disconnect,")):
     assert old in s, old
     s = s.replace(old, new, 1)
 open(sys.argv[1], "w").write(s)
@@ -43,6 +45,22 @@ cat > "$m/as.c" <<'C'
 int main(int c, char **v) { return c < 3 || setgid(atoi(v[1])) || setuid(atoi(v[1])) || execv(v[2], v + 2); }
 C
 ${CROSS}gcc -static -o "$w/as" "$m/as.c"
+cat > "$m/uev.c" <<'C'
+#include <linux/netlink.h>
+#include <stdio.h>
+#include <sys/socket.h>
+#include <unistd.h>
+int main(void) /* prints what the kernel announces, as Android's daemons hear it */
+{
+    struct sockaddr_nl a = { .nl_family = AF_NETLINK, .nl_groups = 1 };
+    char b[8192];
+    int s = socket(AF_NETLINK, SOCK_RAW, NETLINK_KOBJECT_UEVENT), n;
+    if (s < 0 || bind(s, (void *)&a, sizeof a)) return 1;
+    while ((n = recv(s, b, sizeof b - 1, 0)) > 0) { b[n] = 0; puts(b); fflush(stdout); }
+    return 1;
+}
+C
+${CROSS}gcc -static -o "$w/uev" "$m/uev.c"
 base=http://ports.ubuntu.com/ubuntu-ports
 for c in main universe; do curl -sfL "$base/dists/noble/$c/binary-armhf/Packages.gz" | gzip -d; done > "$w/Packages"
 for p in iptables libxtables12 libip4tc2 libip6tc2 libc6 busybox-static mksh libmnl0 libnftnl11 libnetfilter-conntrack3 libnfnetlink0 libgcc-s1; do

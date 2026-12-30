@@ -76,6 +76,7 @@ ok "waits without an adapter" wait_for "No adapter" 10
     ok "phones on the hotspot cannot use the modem" iptables -C FORWARD -o rmnet+ -j NEM_GUARD_PASS
     ok "same rules for IPv6" ip6tables -C OUTPUT -o rmnet+ -j NEM_GUARD; }
 insmod /cdc_ether.ko
+/bin/uev > /tmp/uev & 
 echo "HOST: plug"
 
 case $S in
@@ -104,6 +105,10 @@ ok "answers to a phone's own internet pass" answer
 ok "NEMESIS Manager sees the cable, not the modem" manager ethusb0
 main > /tmp/now; ok "car's own routes untouched" $b cmp /tmp/main.before /tmp/now
 ok "IPv6 is off on the cable only" [ "$(cat /proc/sys/net/ipv6/conf/ethusb0/disable_ipv6)$(cat /proc/sys/net/ipv6/conf/wlan0/disable_ipv6)" = 10 ]
+ok "the adapter's network is announced" $b grep -q "^add@.*/net/" /tmp/uev
+no "but not that a USB device was plugged in" $b grep "^add@.*/usb[0-9]*/[0-9.-]*$" /tmp/uev
+no "nor its interfaces" $b grep "^add@.*/usb[0-9]*/[0-9.-]*/[0-9:.-]*$" /tmp/uev
+ok "public DNS servers, not the router's" $b grep -qx "resolver setifdns ethusb0  1.1.1.1 8.8.8.8" /tmp/ndc
 ok "DNS handed to Android" $b grep -q "resolver setdefaultif ethusb0" /tmp/ndc
 ok "wireless.projection's firewall chain is still first" [ "$(iptables -S INPUT | $b sed -n 2p)" = "-A INPUT -j NEM_WPP" ]
 [ $S = overlap ] && { sh $A/bin/status.sh; $B ip rule show; $B ip route show table 77; echo END; exit; }
@@ -128,6 +133,9 @@ echo "--- status"; sh $A/bin/status.sh
 
 echo "HOST: unplug"
 ok "notices the adapter is gone" wait_for "No adapter" 20
+no "unplugging is not announced either" $b grep "^remove@.*/usb[0-9]*/[0-9.-]*$" /tmp/uev
+echo "HOST: mouse"; sleep 4
+ok "any other USB device is announced as usual" $b grep -q "^add@.*/usb[0-9]*/[0-9.-]*$" /tmp/uev
 ok "internet back on the modem" via 203.0.113.5 rmnet0
 ok "NEMESIS Manager sees the modem again" manager rmnet0
 $B ip rule show > /tmp/now; ok "rules gone" $b cmp /tmp/rule.before /tmp/now
@@ -159,7 +167,9 @@ $B ip rule show > /tmp/now; ok "stopped: rules gone" $b cmp /tmp/rule.before /tm
 ok "stopped: DNS choices gone" [ ! -s /tmp/ndcmap ]
 ok "stopped: rp_filter as before" $b cmp /tmp/rp.before /proc/sys/net/ipv4/conf/rmnet0/rp_filter
 main > /tmp/now; ok "stopped: car's routes as before" $b cmp /tmp/main.before /tmp/now
-fw > /tmp/now; ok "stopped: firewall as before" $b cmp /tmp/fw.before /tmp/now
+fw | $b grep -v NEM_GUARD > /tmp/now; ok "stopped: firewall as before" $b cmp /tmp/fw.before /tmp/now
+ok "stopped: the modem is still guarded" silent 10050
+ok "stopped: Kia's apps still reach the internet" by 10003 rmnet0
 no "stopped: DHCP client gone" $b pgrep -f udhcpc
 sh $A/svc/ethernet.sh > /tmp/svc 2>&1 & svc=$!
 ok "starts again" wait_for "Connected: " 60

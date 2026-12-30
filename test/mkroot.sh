@@ -15,7 +15,7 @@ cp "$(find "$t" -name 'ld-linux-armhf.so.3' -type f | head -1)" "$r/lib/ld-linux
 ln -s arm-linux-gnueabihf "$r/usr/lib/x" 2>/dev/null || true
 cp "$(find "$t" -name xtables-legacy-multi -type f)" "$r/bin/iptables"
 cp "$r/bin/iptables" "$r/bin/ip6tables"
-cp "$(dirname "$debs")/as" "$r/bin/as"
+cp "$(dirname "$debs")/as" "$(dirname "$debs")/uev" "$r/bin/"
 # toolbox: no head, tail, cut, tr, sed, awk, printf
 for c in cat grep date mv rm mkdir ls chmod kill sleep insmod rmmod; do ln -s /bin/busybox "$r/system/bin/$c"; done
 stub() { cat > "$r/system/bin/$1"; chmod 755 "$r/system/bin/$1"; }
@@ -47,7 +47,7 @@ ok
 S
 stub nemesis <<'S'
 #!/system/bin/sh
-case $2.$4 in get.guard) echo 1 ;; get.root) echo 0 ;; set.*) echo "$6" >> /tmp/status ;; esac
+case $2.$4 in set.*) echo "$6" >> /tmp/status ;; esac
 S
 stub iptables <<'S'
 #!/system/bin/sh

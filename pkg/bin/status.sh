@@ -30,6 +30,9 @@ if [ "$1" = -v ]; then
         done < /data/system/packages.list
     done
     echo "--- tables 60 and 61"; for t in 60 61; do "$D/bin/busybox" ip route show table $t; done
-    echo "--- USB messages"; logcat -d -v time 2>/dev/null | grep -iE 'usb.*(attach|support|unknown|device)|not.support' | grep -viE 'serial|ssid'
+    echo "--- after the adapter was plugged in"; if [ -f "$D/run/plugged" ]; then cat "$D/run/plugged"; fi
+    echo "--- app packages"; for f in /data/nemesis/apps/*/NEMESIS.data; do
+        case $f in */jellyfin*|*/deflight*|*browser*) echo "$f: $(grep '^package-version' "$f")" ;; esac
+    done
     echo "--- Android"; dumpsys connectivity 2>/dev/null | grep -iE 'active network|state: CONNECTED'
 fi

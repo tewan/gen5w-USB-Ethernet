@@ -24,6 +24,77 @@ static inline void gen5w_hide(struct usb_interface *intf, bool hide)
 		udev->dev.devt &= ~GEN5W_HIDE;
 }
 
+/*
+ * No announcement either: the kernel tells every program about a new USB device, and the head unit answers with
+ * "not supported". The bus calls this just before that message, so for the adapters in a driver's own table it
+ * can be left out, with the one for unplugging. The network interface is announced as usual.
+ */
+static const struct usb_device_id *gen5w_ids;
+static struct bus_type *gen5w_bus;
+
+static int __maybe_unused gen5w_added(struct notifier_block *nb, unsigned long action, void *data)
+{
+	struct device *dev = data;
+	const struct usb_device_id *id;
+	struct usb_device *udev;
+
+	if (action != BUS_NOTIFY_ADD_DEVICE || !dev->type || !dev->type->name)
+		return NOTIFY_DONE;
+	if (!strcmp(dev->type->name, "usb_interface")) {
+		if (dev->parent && dev_get_uevent_suppress(dev->parent))
+			dev_set_uevent_suppress(dev, true);
+	} else if (!strcmp(dev->type->name, "usb_device")) {
+		udev = to_usb_device(dev);
+		for (id = gen5w_ids; id->match_flags; id++)
+			if ((id->match_flags & USB_DEVICE_ID_MATCH_DEVICE) == USB_DEVICE_ID_MATCH_DEVICE &&
+			    id->idVendor == le16_to_cpu(udev->descriptor.idVendor) &&
+			    id->idProduct == le16_to_cpu(udev->descriptor.idProduct))
+				dev_set_uevent_suppress(dev, true);
+	}
+	return NOTIFY_DONE;
+}
+
+static struct notifier_block gen5w_nb = { .notifier_call = gen5w_added };
+
+static int __maybe_unused gen5w_find_bus(struct usb_device *udev, void *data)
+{
+	gen5w_bus = udev->dev.bus;	/* not exported, but every device has it, and root hubs are always there */
+	return 1;
+}
+
+static void __maybe_unused gen5w_quiet(const struct usb_device_id *ids)
+{
+	gen5w_ids = ids;
+	usb_for_each_dev(NULL, gen5w_find_bus);
+	if (gen5w_bus && bus_register_notifier(gen5w_bus, &gen5w_nb))
+		gen5w_bus = NULL;
+}
+
+static void __maybe_unused gen5w_loud(void)
+{
+	if (gen5w_bus)
+		bus_unregister_notifier(gen5w_bus, &gen5w_nb);
+}
+
+#define GEN5W_USB_DRIVER(drv)						\
+static int __init drv##_start(void)					\
+{									\
+	int ret;							\
+									\
+	gen5w_quiet(drv.id_table);					\
+	ret = usb_register(&drv);					\
+	if (ret)							\
+		gen5w_loud();						\
+	return ret;							\
+}									\
+module_init(drv##_start);						\
+static void __exit drv##_stop(void)					\
+{									\
+	usb_deregister(&drv);						\
+	gen5w_loud();							\
+}									\
+module_exit(drv##_stop)
+
 /* For Realtek's driver, whose own compatibility.h leaves these out: the 3.18 names of newer helpers. */
 #ifdef LINUX_COMPATIBILITY_H
 #define netif_trans_update(dev)		((dev)->trans_start = jiffies)

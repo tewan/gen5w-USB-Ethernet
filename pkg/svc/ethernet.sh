@@ -9,7 +9,7 @@
 # for network services" off. Table 78 keeps the car's own default for what still needs it (phones on the hotspot).
 # Unplugged, all of it goes away and the car is as it was.
 #   ethernet.sh        keep the connection up (the service)
-#   ethernet.sh down   take everything out
+#   ethernet.sh down [keep]   take everything out, or all but the modem guard
 export PATH=/system/bin:/system/xbin
 D=${0%/*}/..
 RUN=$D/run
@@ -19,6 +19,7 @@ T=77 CAR=78
 P_DNS=7708 P_MAIN=7710 P_KIA=7711 P_MODEM=7712 P_OWN=7716 P_HOTSPOT=7717 P_WIRED=7720
 P_LAST=32765 # just before the main table's own rule, after any of Android's
 CH=NEM_USBETH
+DNS="1.1.1.1 8.8.8.8" # for everything on the cable, whatever the router offers
 IPT=iptables
 . "$D/svc/modem.sh"
 
@@ -163,7 +164,7 @@ net_down() {
     [ -f "$RUN/up" ] || return
     read -r gone < "$RUN/up"
     kia_off
-    if [ "$guarded" = 1 ] && [ -n "$kia" ]; then names_on; fi # before lookups go back to the modem
+    if [ -n "$kia" ]; then names_on; fi # before lookups go back to the modem
     ip route del default dev "$gone" 2>/dev/null
     rules_off
     dns_off "$gone"
@@ -186,9 +187,9 @@ in_car() { # is $1 an address of the car itself, on another network?
     done
 }
 net_up() { # from the lease
-    read -r addr bits gw dns < "$LEASE" || return
+    read -r addr bits gw lan < "$LEASE" || return
+    dns=$DNS
     if [ -z "$gw" ]; then net_down; status "No internet: the router gave no gateway"; return; fi
-    [ -n "$dns" ] || dns=$gw
     for a in $gw $addr; do
         i=$(in_car $a)
         if [ -n "$i" ]; then
@@ -227,6 +228,15 @@ find_adapter() {
         if [ -d "$p" ]; then IF=${p##*/}; return; fi
     done
 }
+watch() { # what is on the screen, and said in Android's log, in the seconds after the adapter came: for the report
+    [ "$watch" -gt 0 ] || return
+    watch=$((watch - 1))
+    { dumpsys window windows 2>/dev/null | grep -E 'mCurrentFocus|Window #'
+    if [ $watch = 0 ]; then
+        logcat -d -v time -b main -b system -b events 2>/dev/null | grep -iE '[^s]usb|vold|popup|dialog|toast|not.support|unsupport|am_create|am_resume' |
+            grep -viE 'serial|ssid|StatusBar.Network'
+    fi; } >> "$RUN/plugged"
+}
 uptime() { read -r u _ < /proc/uptime; u=${u%%.*}; }
 
 keep() {
@@ -241,7 +251,8 @@ keep() {
         dhcp_stop; net_down
         echo 1 > "/proc/sys/net/ipv6/conf/$IF/disable_ipv6" # CarPlay runs over IPv6: keep it off this link
         ip link set dev "$IF" up || return
-        last="$IF $index" slow=0
+        last="$IF $index" slow=0 watch=4
+        rm -f "$RUN/plugged"
     fi
     carrier=0
     read -r carrier < "/sys/class/net/$IF/carrier" 2>/dev/null
@@ -271,10 +282,10 @@ keep() {
 
 mkdir -p "$RUN"
 chmod 755 "$BB" "$D/scripts/lease.sh"
-if [ "$1" = down ]; then down; rm -f "$RUN/status" "$RUN/modem"; exit 0; fi
+if [ "$1" = down ]; then down "$2"; rm -f "$RUN/status" "$RUN/modem"; exit 0; fi
 
-# NEMESIS gives a stopping service 0.2 s, so the clean-up goes on without it
-trap 'sh "$0" down >/dev/null 2>&1 & exit 0' TERM INT
+# NEMESIS gives a stopping service 0.2 s, so the clean-up goes on without it. The guard stays until the package is removed.
+trap 'sh "$0" down keep >/dev/null 2>&1 & exit 0' TERM INT
 soc=$(getprop ro.board.platform)
 # Before Android is up, so that the drivers are there first when it starts asking USB devices for Android Auto
 for m in r8152 asix ax88179_178a; do
@@ -284,13 +295,12 @@ done
 while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2 & wait $!; done
 sleep 5 & wait $!
 down keep # what a killed service left, but not the guard: that only gets replaced
-shown= last= applied= lease= seen=0 slow=0
-guarded=$(nemesis setting get usb.ethernet guard) root=$(nemesis setting get usb.ethernet root)
-[ "$guarded" = 0 ] && guard_off || guarded=1
+shown= last= applied= lease= watch=0 seen=0 slow=0
 kia= others= state=start look=0 names= guard_shown= car= nameservers=
 say "Started on $soc"
 while :; do
     keep
     guard
+    watch
     sleep 3 & wait $!
 done

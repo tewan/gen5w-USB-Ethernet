@@ -2,13 +2,13 @@
 
 # gen5w-USB-Ethernet
 
-**1.0.1-alpha**, a [NEMESIS](https://github.com/xwtk/hmg_nemesis) package
+**1.0.2-alpha**, a [NEMESIS](https://github.com/xwtk/hmg_nemesis) package
 
 Wired internet for the head unit through a USB Ethernet adapter, by DHCP, next to wireless CarPlay.
 For kernel `3.18.24-tcc` on `tcc803x` (EV6, Ioniq 5) and `tcc897x`.
 
-**Status: early.** 1.0-alpha connected in one car: a 2022 Kia EV6 (`tcc803x`) with an ASIX AX88179 adapter (`0b95:1790`)
-got an address, and the NEMESIS store worked over the cable. 1.0.1-alpha is tested in an emulator only (`test.sh`).
+**Status: early.** 1.0-alpha and 1.0.1-alpha connected in one car: a 2022 Kia EV6 (`tcc803x`) with an ASIX AX88179 adapter
+(`0b95:1790`) got an address, and the NEMESIS store worked over the cable. 1.0.2-alpha is tested in an emulator only (`test.sh`).
 
 > [!WARNING]
 > **Use at your own risk.** This changes software in your car and runs as root on its head unit.
@@ -38,7 +38,7 @@ Makers change chips between revisions, so check the USB ID on a PC. The other en
 
 ## Install
 
-1. Unzip `gen5w-usb-ethernet-1.0.1-alpha.zip` to the root of a FAT32 stick: `NEMESIS.data` and `packages/`.
+1. Unzip `gen5w-usb-ethernet-1.0.2-alpha.zip` to the root of a FAT32 stick: `NEMESIS.data` and `packages/`.
 2. Parked, plug it into the USB data port and install through NEMESIS. Take the stick out.
 3. Plug in the adapter with the router on, and restart the head unit.
 4. After an update from 1.0-alpha, restart once more: it can leave DNS choices behind that only a restart clears.
@@ -71,7 +71,9 @@ Read it first: it holds network addresses and names of apps.
   (`wlan0`) and Kia's hosts on the modem keep theirs. The car's main table gets one line, a default route by the cable,
   while it is connected.
 - Phones on the hotspot are not given this connection, and IPv6, which CarPlay uses, is off on `ethusb0`.
-- The adapter is hidden from Android's check for Android Auto phones on USB.
+- The adapter is hidden from Android's check for Android Auto phones on USB, and the kernel does not announce it as a USB
+  device, only as a network.
+- DNS on the cable is always 1.1.1.1 and 8.8.8.8, whatever the router offers. Kia's software keeps the modem's own servers.
 - The firewall lets nothing start a connection into the car from the cable.
 
 ## The modem guard
@@ -90,12 +92,12 @@ What it cannot do:
 - **Changes inside Kia's own apps count as Kia's.** A package that patches a factory app, or an added app that runs as
   Android's system user, looks like the car itself. The second kind is named in the log and the report.
 - **It starts late.** The rules go in some seconds after Android has started, so as not to disturb Android's own.
-- It is off while the service is stopped, and after uninstalling.
+- It is off after uninstalling. There is no switch for it.
 - It sees only the head unit. The car's telematics unit has its own connection.
 - A root program that sends DNS queries itself, not through Android, is not stopped.
 
-If a Kia Connect feature fails, try *Let root programs use the modem*, then *Guard the built-in modem* off, to see which part
-it needs. The report counts what was refused.
+If a Kia Connect feature fails, uninstall the package to see whether it is the cause, and open an issue with the report,
+which counts what was refused.
 
 ## Known limits
 
@@ -103,7 +105,9 @@ it needs. The report counts what was refused.
   use the modem then block themselves: Gen5W Web Browser and Gen5W YouTube App up to 1.0.3, and Jellyfin on GEN5W up to
   1.0.1 (which accepts only `wlan0`). They have to look at the default route, as NEMESIS Manager does: the cable is
   `ethusb0`, first in `/proc/net/route`.
-- The head unit may say that the USB device or its media is not supported when the adapter is plugged in.
+- The head unit may still say that the USB device or its media is not supported. The drivers now keep the adapter's arrival
+  from every other program, but only once they are loaded, some seconds into the start.
+- Names that only your router knows do not resolve (see DNS above). Use the address of a server at home instead.
 - IPv4 only.
 
 ## Build
@@ -112,7 +116,7 @@ Needs Ubuntu 24.04 on x86-64: a PC, a VM or WSL2. Keep the folder on the Linux s
 
 ```sh
 sudo bash build/setup.sh    # once: compilers
-bash build.sh               # dist/gen5w-usb-ethernet-1.0.1-alpha.zip
+bash build.sh               # dist/gen5w-usb-ethernet-1.0.2-alpha.zip
 ```
 
 Or with Docker: `docker build -t usbeth . && docker run --rm -v "$PWD:/src" usbeth`. (The Docker way has not been run.)
