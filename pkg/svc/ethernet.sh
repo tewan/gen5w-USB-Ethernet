@@ -243,6 +243,17 @@ find_adapter() {
         if [ -d "$p" ]; then IF=${p##*/}; return; fi
     done
 }
+taken() { # a USB network adapter that is there, but not as ours: "<interface>, <driver>"
+    for p in /sys/class/net/*; do
+        [ -f "$p/device/uevent" ] || continue
+        usb= drv=
+        while IFS='=' read -r k v; do
+            case $k in DRIVER) drv=$v ;; PRODUCT) usb=$v ;; esac
+        done < "$p/device/uevent"
+        case ${p##*/} in wlan*|rmnet*) continue ;; esac
+        if [ -n "$usb" ]; then echo "${p##*/}, $drv"; return; fi
+    done
+}
 watch() { # what is on the screen, and said in Android's log, in the seconds after the adapter came: for the report
     [ "$watch" -gt 0 ] || return
     watch=$((watch - 1))
@@ -262,7 +273,9 @@ keep() {
     find_adapter
     if [ -z "$IF" ]; then
         if [ -n "$last" ]; then dhcp_stop; net_down; last=; fi
-        status "No adapter"
+        other=$(taken)
+        if [ -n "$other" ]; then status "Another package's driver has the adapter ($other). Stop or uninstall that package, then restart"
+        else status "No adapter"; fi
         return
     fi
     read -r index < "/sys/class/net/$IF/ifindex" || return
@@ -317,7 +330,7 @@ down keep # what a killed service left, but not the guard: that only gets replac
 shown= last= applied= lease= watch=0 seen=0 slow=0 dns= picked=0 note= turns=0
 helped=$(nemesis setting get usb.ethernet apps)
 [ "$helped" = 1 ] || apps_off
-kia= others= apps_for=none state=start look=0 names= guard_shown= car= nameservers=
+kia= others= apps_for=none state=start look=0 names= asked= guard_shown= car= nameservers=
 say "Started on $soc"
 while :; do
     keep

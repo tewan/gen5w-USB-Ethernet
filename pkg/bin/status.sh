@@ -12,6 +12,7 @@ for p in /sys/class/net/ethusb*; do
 done
 if [ "$1" = -v ]; then
     B=$D/bin/busybox
+    if [ -f "$D/run/up" ]; then # only with the cable: these must not go by the modem
     echo "--- can it get out (firewall and routes, by a connection to 1.1.1.1 as that user)"
     try() { # name, user
         if "$B" timeout 6 "$B" setuidgid "$2:3003" "$B" nc -w 4 1.1.1.1 443 -e /system/bin/sh -c "exit 0" >/dev/null 2>&1
@@ -27,12 +28,23 @@ if [ "$1" = -v ]; then
     for s in 1.1.1.1 8.8.8.8 $(while read -r _ _ _ l; do echo "$l"; done < "$D/run/lease"); do
         if "$B" timeout 4 "$B" nslookup -type=a github.com "$s" >/dev/null 2>&1; then echo "DNS $s: answers"; else echo "DNS $s: NO answer"; fi
     done
+    fi
     echo "--- firewall, all rules"; iptables -S; iptables -t mangle -S; iptables -t nat -S
     echo "--- adapters"; for d in /sys/bus/usb/devices/*/idVendor; do
         [ -f "$d" ] || continue
         read -r v < "$d"; read -r p < "${d%idVendor}idProduct"; echo "usb $v:$p"
     done
-    grep -E '^(r8152|asix|ax88179_178a) ' /proc/modules
+    echo "--- drivers loaded"; cat /proc/modules
+    echo "--- network interfaces and their drivers"; for p in /sys/class/net/*; do
+        echo "${p##*/}: $(grep -E '^(DRIVER|PRODUCT)=' "$p/device/uevent" 2>/dev/null | while read -r l; do print -rn -- "$l "; done)"
+    done
+    echo "--- programs that may handle networks"; for p in /proc/[0-9]*/cmdline; do
+        c=$("$B" tr '\000' ' ' 2>/dev/null < "$p")
+        case $c in *dhcp*|*tether*|*usbmux*|*ethernet*|*usbnet*|/data/nemesis/apps/*|*sh\ /data/nemesis/apps/*) echo "$c" ;; esac
+    done
+    echo "--- NEMESIS packages"; for f in /data/nemesis/apps/*/NEMESIS.data; do
+        f=${f%/*}; echo "${f##*/} $(grep '^package-version' "$f/NEMESIS.data"), drivers: $("$B" find "$f/" -name '*.ko' 2>/dev/null | while read -r l; do print -rn -- "${l##*/} "; done)"
+    done
     echo "--- addresses"; "$D/bin/busybox" ip -4 -o addr show
     echo "--- rules"; "$D/bin/busybox" ip rule show
     echo "--- main"; "$D/bin/busybox" ip route show
@@ -52,8 +64,5 @@ if [ "$1" = -v ]; then
     getprop | grep '^\[wrap\.'; ls -l /data/gen5w.eth
     logcat -d -v time -s USB-ETH AndroidRuntime:W dalvikvm:E 2>/dev/null | grep -E 'USB-ETH|gen5w|wrap' | grep -v 'I/USB-ETH'
     echo "--- after the adapter was plugged in"; if [ -f "$D/run/plugged" ]; then cat "$D/run/plugged"; fi
-    echo "--- app packages"; for f in /data/nemesis/apps/*/NEMESIS.data; do
-        case $f in */jellyfin*|*/deflight*|*browser*) echo "$f: $(grep '^package-version' "$f")" ;; esac
-    done
     echo "--- Android"; dumpsys connectivity 2>/dev/null | grep -iE 'active network|state: CONNECTED'
 fi

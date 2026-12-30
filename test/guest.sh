@@ -152,6 +152,14 @@ iptables -D OUTPUT -d 1.1.1.1 -m owner --uid-owner 10050 -j REJECT
 sh $A/scripts/report.sh; cat /data/nemesis/logs/usb.ethernet/usb-ethernet.log
 echo "--- status"; sh $A/bin/status.sh
 
+$B ip link set dev ethusb0 down; $B ip link set dev ethusb0 name usb0; $B ip link set dev usb0 up
+ok "another driver has the adapter: the page says so" wait_for "Another package's driver has the adapter (usb0, cdc_ether)" 20
+m0=$(tx rmnet0); for _ in 1 2 3; do $b timeout 1 $b nslookup github.com 203.0.113.5 >/dev/null 2>&1; done
+ok "no cable: a root program's DNS question to a strange server does not leave by the modem" [ $(($(tx rmnet0) - m0)) -lt 60 ]
+m0=$(tx rmnet0); $b timeout 1 $b nslookup github.com 100.77.12.3 >/dev/null 2>&1
+ok "no cable: Android's to the modem's own server does" [ $(($(tx rmnet0) - m0)) -gt 40 ]
+$B ip link set dev usb0 down; $B ip link set dev usb0 name ethusb0; $B ip link set dev ethusb0 up
+ok "and back" wait_for "Connected: " 60
 echo "HOST: unplug"
 ok "notices the adapter is gone" wait_for "No adapter" 20
 no "unplugging is not announced either" $b grep "^remove@.*/usb[0-9]*/[0-9.-]*$" /tmp/uev
