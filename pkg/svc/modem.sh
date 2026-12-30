@@ -117,7 +117,7 @@ servers() { # the modem's DNS servers
         a=$(getprop $k)
         case $a in
             ""|0.0.0.0|127.*|*[!0-9.]*) ;;
-            *) case " $found $dns $gw $lan " in *" $a "*) ;; *) found="$found $a" ;; esac ;;
+            *) case " $found $DNS $gw $lan " in *" $a "*) ;; *) found="$found $a" ;; esac ;;
         esac
     done
     echo $found

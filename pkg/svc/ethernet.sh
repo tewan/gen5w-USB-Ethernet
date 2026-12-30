@@ -19,7 +19,7 @@ T=77 CAR=78
 P_DNS=7708 P_MAIN=7710 P_KIA=7711 P_MODEM=7712 P_OWN=7716 P_HOTSPOT=7717 P_WIRED=7720
 P_LAST=32765 # just before the main table's own rule, after any of Android's
 CH=NEM_USBETH
-DNS="1.1.1.1 8.8.8.8" # for everything on the cable, whatever the router offers
+DNS="1.1.1.1 8.8.8.8" # for everything on the cable. The router's own only where it lets neither of these through
 IPT=iptables
 . "$D/svc/modem.sh"
 . "$D/svc/apps.sh"
@@ -146,6 +146,20 @@ dns_on() { # Android's network service can point DNS back at the modem, so this 
     ndc resolver setifdns "$IF" "" $dns >/dev/null 2>&1
     ndc resolver setdefaultif "$IF" >/dev/null 2>&1
 }
+answers() { "$BB" timeout 3 "$BB" nslookup -type=a github.com "$1" >/dev/null 2>&1; }
+dns_pick() { # until one was found, again every 30 s: a router that has just started may need a while
+    [ "$picked" = 1 ] && return
+    was=$dns picked=1 note=
+    if answers ${DNS% *}; then dns=$DNS
+    elif answers ${DNS#* }; then dns=${DNS#* }
+    else
+        picked=0 dns=
+        for a in $lan; do if answers "$a"; then dns=$a; break; fi; done
+        if [ -z "$dns" ]; then dns="$DNS $lan" note=", but no answer from the internet"; fi
+    fi
+    if [ "$dns" != "$was" ]; then dns_on; say "DNS: $dns$note"; fi
+    status "Connected: $addr$note"
+}
 dns_off() {
     ndc resolver flushif "$1" >/dev/null 2>&1
     back=$(ip route show | while read -r k _ _ d i _; do
@@ -189,7 +203,6 @@ in_car() { # is $1 an address of the car itself, on another network?
 }
 net_up() { # from the lease
     read -r addr bits gw lan < "$LEASE" || return
-    dns=$DNS
     if [ -z "$gw" ]; then net_down; status "No internet: the router gave no gateway"; return; fi
     for a in $gw $addr; do
         i=$(in_car $a)
@@ -203,7 +216,7 @@ net_up() { # from the lease
     net=${net#NETWORK=}
     car=$(car_default)
     modem=$(modem)
-    now="$addr/$bits $gw $dns $modem $car $(ip -4 -o addr show dev wlan0 2>/dev/null)"
+    now="$addr/$bits $gw $lan $modem $car $(ip -4 -o addr show dev wlan0 2>/dev/null)"
     if [ "$now" != "$applied" ]; then
         net_down
         echo "$IF" > "$RUN/up"
@@ -214,13 +227,14 @@ net_up() { # from the lease
         ip route add default via "$gw" dev "$IF" src "$addr" table $T onlink ||
             { net_down; status "No internet: cannot use gateway $gw"; return; }
         ip route prepend default via "$gw" dev "$IF" src "$addr" onlink
+        dns="$DNS $lan" picked=0 note=
         dns_on
         applied=$now
     elif ! ip rule show | grep -q "^$P_WIRED:" || ! first_default; then
         applied=
         return
     fi
-    status "Connected: $addr"
+    status "Connected: $addr$note"
 }
 
 find_adapter() {
@@ -232,11 +246,15 @@ find_adapter() {
 watch() { # what is on the screen, and said in Android's log, in the seconds after the adapter came: for the report
     [ "$watch" -gt 0 ] || return
     watch=$((watch - 1))
-    { dumpsys window windows 2>/dev/null | grep -E 'mCurrentFocus|Window #'
-    if [ $watch = 0 ]; then
-        logcat -d -v time -b main -b system -b events 2>/dev/null | grep -iE '[^s]usb|vold|popup|dialog|toast|not.support|unsupport|am_create|am_resume' |
+    # aside and with a limit: Android may be busy, and the connection must not wait for a report
+    look_at $watch >> "$RUN/plugged" &
+}
+look_at() {
+    "$BB" timeout 10 dumpsys window windows 2>/dev/null | grep -E 'mCurrentFocus|Window #'
+    if [ $1 = 0 ]; then
+        "$BB" timeout 20 logcat -d -v time -b main -b system -b events 2>/dev/null | grep -iE '[^s]usb|vold|popup|dialog|toast|not.support|unsupport|am_create|am_resume' |
             grep -viE 'serial|ssid|StatusBar.Network'
-    fi; } >> "$RUN/plugged"
+    fi
 }
 uptime() { read -r u _ < /proc/uptime; u=${u%%.*}; }
 
@@ -277,7 +295,7 @@ keep() {
         lease=$(cat "$LEASE") slow=0
         firewall_ok || firewall_on
         net_up
-        [ -n "$applied" ] && dns_on
+        if [ -n "$applied" ]; then dns_on; dns_pick; fi
     fi
 }
 
@@ -296,7 +314,7 @@ done
 while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2 & wait $!; done
 sleep 5 & wait $!
 down keep # what a killed service left, but not the guard: that only gets replaced
-shown= last= applied= lease= watch=0 seen=0 slow=0
+shown= last= applied= lease= watch=0 seen=0 slow=0 dns= picked=0 note= turns=0
 helped=$(nemesis setting get usb.ethernet apps)
 [ "$helped" = 1 ] || apps_off
 kia= others= apps_for=none state=start look=0 names= guard_shown= car= nameservers=

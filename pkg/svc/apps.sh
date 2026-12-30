@@ -34,14 +34,16 @@ apps_files() {
 }
 apps_check() { # as root first, which lets Android prepare the class for all, then exactly as the app $1 would
     export CLASSPATH=$W/app.jar
-    "$BB" timeout 60 /system/bin/app_process /system/bin gen5w.ethernet.Front check > "$RUN/apps.check" 2>&1
-    "$BB" timeout 60 "$BB" setuidgid "$1:$1" /system/bin/app_process /system/bin gen5w.ethernet.Front check >> "$RUN/apps.check" 2>&1
+    "$BB" timeout 30 /system/bin/app_process /system/bin gen5w.ethernet.Front check > "$RUN/apps.check" 2>&1
+    "$BB" timeout 30 "$BB" setuidgid "$1:$1" /system/bin/app_process /system/bin gen5w.ethernet.Front check >> "$RUN/apps.check" 2>&1
     r=$?
     unset CLASSPATH
     return $r
 }
 apps() { # when the list of apps is new. Those that run already are the ones that start with the car: left alone
     [ "$helped" = 1 ] && [ -n "$kia" ] && [ "$apps_for" != "$listed" ] || return
+    turns=$((turns + 1)) # the connection first: the check takes some seconds
+    [ -n "$applied" ] || [ $turns -gt 10 ] || return
     apps_for=$listed
     if ! apps_files; then apps_say "Off: cannot write to $W"; return; fi
     running=" "

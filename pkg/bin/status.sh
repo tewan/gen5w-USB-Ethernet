@@ -11,6 +11,23 @@ for p in /sys/class/net/ethusb*; do
     echo "$i: received $((rx / 1024)) KB, sent $((tx / 1024)) KB"
 done
 if [ "$1" = -v ]; then
+    B=$D/bin/busybox
+    echo "--- can it get out (firewall and routes, by a connection to 1.1.1.1 as that user)"
+    try() { # name, user
+        if "$B" timeout 6 "$B" setuidgid "$2:3003" "$B" nc -w 4 1.1.1.1 443 -e /system/bin/sh -c "exit 0" >/dev/null 2>&1
+        then echo "$1 ($2): yes"; else echo "$1 ($2): NO"; fi
+    }
+    third=" $(pm list packages -3 2>/dev/null | while read -r l; do print -rn -- "${l#package:} "; done)com.nemesis.manager "
+    try root 0
+    while read -r n u _ _ _ g _; do
+        [ "$u" -ge 10000 ] || continue
+        case $third in *" $n "*) ;; *) continue ;; esac
+        case ",$g," in *,3003,*) try "$n" "$u" ;; esac
+    done < /data/system/packages.list
+    for s in 1.1.1.1 8.8.8.8 $(while read -r _ _ _ l; do echo "$l"; done < "$D/run/lease"); do
+        if "$B" timeout 4 "$B" nslookup -type=a github.com "$s" >/dev/null 2>&1; then echo "DNS $s: answers"; else echo "DNS $s: NO answer"; fi
+    done
+    echo "--- firewall, all rules"; iptables -S; iptables -t mangle -S; iptables -t nat -S
     echo "--- adapters"; for d in /sys/bus/usb/devices/*/idVendor; do
         [ -f "$d" ] || continue
         read -r v < "$d"; read -r p < "${d%idVendor}idProduct"; echo "usb $v:$p"

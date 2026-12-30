@@ -61,6 +61,27 @@ int main(void) /* prints what the kernel announces, as Android's daemons hear it
 }
 C
 ${CROSS}gcc -static -o "$w/uev" "$m/uev.c"
+cat > "$m/dnsd.c" <<'C'
+#include <arpa/inet.h>
+#include <string.h>
+int main(int c, char **v) /* answers every question on the given address with 203.0.113.9 */
+{
+    struct sockaddr_in a = { .sin_family = AF_INET, .sin_port = htons(53) }, f;
+    static const unsigned char r[] = { 0xc0, 12, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 203, 0, 113, 9 };
+    unsigned char b[1500];
+    int s = socket(AF_INET, SOCK_DGRAM, 0), n;
+    if (c != 2 || !inet_aton(v[1], &a.sin_addr) || bind(s, (void *)&a, sizeof a)) return 1;
+    for (;;) {
+        socklen_t l = sizeof f;
+        n = recvfrom(s, b, sizeof b - sizeof r, 0, (void *)&f, &l);
+        if (n < 12) continue;
+        b[2] |= 0x80; b[3] = 0x80; b[7] = 1;
+        memcpy(b + n, r, sizeof r);
+        sendto(s, b, n + sizeof r, 0, (void *)&f, l);
+    }
+}
+C
+${CROSS}gcc -static -o "$w/dnsd" "$m/dnsd.c"
 base=http://ports.ubuntu.com/ubuntu-ports
 for c in main universe; do curl -sfL "$base/dists/noble/$c/binary-armhf/Packages.gz" | gzip -d; done > "$w/Packages"
 for p in iptables libxtables12 libip4tc2 libip6tc2 libc6 busybox-static mksh libmnl0 libnftnl11 libnetfilter-conntrack3 libnfnetlink0 libgcc-s1; do

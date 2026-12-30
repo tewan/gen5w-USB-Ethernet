@@ -68,6 +68,8 @@ modem_only_kia() {
 
 # ---- the real drivers, then the emulated adapter's
 sh $A/scripts/check.sh; ok "install check accepts this platform" [ $? = 0 ]
+# a network that lets no DNS through, whatever the machine under the emulator can reach
+if [ $S = main ]; then for a in 1.1.1.1 8.8.8.8 192.168.8.3; do $B ip rule add pref 5 to $a lookup 99; done; $B ip route add default dev lo table 99; fi
 sh $A/svc/ethernet.sh > /tmp/svc 2>&1 & svc=$!
 sleep 9
 for m in r8152 asix ax88179_178a; do ok "shipped driver $m.ko loads" [ -d /sys/module/$m ]; done
@@ -108,7 +110,16 @@ ok "IPv6 is off on the cable only" [ "$(cat /proc/sys/net/ipv6/conf/ethusb0/disa
 ok "the adapter's network is announced" $b grep -q "^add@.*/net/" /tmp/uev
 no "but not that a USB device was plugged in" $b grep "^add@.*/usb[0-9]*/[0-9.-]*$" /tmp/uev
 no "nor its interfaces" $b grep "^add@.*/usb[0-9]*/[0-9.-]*/[0-9:.-]*$" /tmp/uev
-ok "public DNS servers, not the router's" $b grep -qx "resolver setifdns ethusb0  1.1.1.1 8.8.8.8" /tmp/ndc
+last_dns() { for _ in $($b seq 1 50); do [ "$($b grep "setifdns ethusb0" /tmp/ndc | $b tail -1)" = "resolver setifdns ethusb0  $1" ] && return; sleep 1; done; $b grep "setifdns ethusb0" /tmp/ndc | $b tail -3; return 1; }
+if [ $S = main ]; then
+    ok "nobody answers: public DNS and the router's" last_dns "1.1.1.1 8.8.8.8 192.168.8.3"
+    ok "and the page says so" wait_for "no answer from the internet" 30
+    $B ip addr add 192.168.8.3/32 dev lo; /bin/dnsd 192.168.8.3 &
+    ok "a router that blocks public DNS: its own" last_dns "192.168.8.3"
+    $B ip addr add 1.1.1.1/32 dev lo; /bin/dnsd 1.1.1.1 &
+    ok "public DNS as soon as it answers, not the router's" last_dns "1.1.1.1 8.8.8.8"
+    for _ in 1 2 3; do $B ip rule del pref 5; done; $B ip route flush table 99
+fi
 ok "DNS handed to Android" $b grep -q "resolver setdefaultif ethusb0" /tmp/ndc
 ok "wireless.projection's firewall chain is still first" [ "$(iptables -S INPUT | $b sed -n 2p)" = "-A INPUT -j NEM_WPP" ]
 [ $S = overlap ] && { sh $A/bin/status.sh; $B ip rule show; $B ip route show table 77; echo END; exit; }
@@ -128,6 +139,14 @@ sent() { # link, uid, address: a connection attempt leaves by this link
 }
 ok "cable: CarPlay's user still reaches the phone on wlan0" sent wlan0 1000 192.168.0.50:7000
 ok "cable: Android's DNS process reaches the modem's server" sent rmnet0 0 100.77.12.3:53
+$b httpd -p 1.1.1.1:443 -h /tmp
+sh $A/bin/status.sh -v > /tmp/report 2>&1; $b grep -A6 "can it get out" /tmp/report
+ok "report: an added app gets out" $b grep -q "^com.added.app (10050): yes" /tmp/report
+iptables -I OUTPUT 1 -d 1.1.1.1 -m owner --uid-owner 10050 -j REJECT
+sh $A/bin/status.sh -v > /tmp/report 2>&1
+ok "report: a firewall that stops just that app shows" $b grep -q "^com.added.app (10050): NO" /tmp/report
+ok "report: and only that one" $b grep -q "^root (0): yes" /tmp/report
+iptables -D OUTPUT -d 1.1.1.1 -m owner --uid-owner 10050 -j REJECT
 sh $A/scripts/report.sh; cat /data/nemesis/logs/usb.ethernet/usb-ethernet.log
 echo "--- status"; sh $A/bin/status.sh
 
