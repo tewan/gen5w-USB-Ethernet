@@ -22,12 +22,14 @@ if [ "$1" = -v ]; then
     echo "--- wired"; "$D/bin/busybox" ip route show table 77
     echo "--- modem guard (packets, bytes, rule)"; iptables -nvxL NEM_GUARD; ip6tables -nvxL NEM_GUARD
     iptables -t mangle -nvxL NEM_KIA
-    echo "DNS by user:"; cat "$D/run/names"
+    echo "DNS by user:"; if [ -f "$D/run/names" ]; then cat "$D/run/names"; fi
     echo "servers: $(getprop net.dns1) $(getprop net.rmnet0.dns1)"
     echo "added apps with a system user:"; pm list packages -3 | while read -r l; do
         while read -r n u _; do
             if [ "$n" = "${l#package:}" ] && [ "$u" -lt 10000 ]; then echo "$n $u"; fi
         done < /data/system/packages.list
     done
+    echo "--- tables 60 and 61"; for t in 60 61; do "$D/bin/busybox" ip route show table $t; done
+    echo "--- USB messages"; logcat -d -v time 2>/dev/null | grep -iE 'usb.*(attach|support|unknown|device)|not.support' | grep -viE 'serial|ssid'
     echo "--- Android"; dumpsys connectivity 2>/dev/null | grep -iE 'active network|state: CONNECTED'
 fi

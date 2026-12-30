@@ -1,0 +1,25 @@
+name: Problem
+description: Something does not work
+body:
+  - type: input
+    id: car
+    attributes: {label: Car, placeholder: "Kia EV6 2022, US"}
+    validations: {required: true}
+  - type: input
+    id: firmware
+    attributes: {label: Head unit software version and NEMESIS version}
+    validations: {required: true}
+  - type: input
+    id: adapter
+    attributes: {label: Adapter and its USB ID, placeholder: "TP-Link UE300, 2357:0601"}
+    validations: {required: true}
+  - type: textarea
+    id: what
+    attributes: {label: "What happened, and what did you expect?"}
+    validations: {required: true}
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: Press Report on the package's page, then copy the log from Manager, Logs, usb-ethernet. Remove anything private first.
+      render: text

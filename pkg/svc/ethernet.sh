@@ -16,7 +16,7 @@ RUN=$D/run
 BB=$D/bin/busybox
 export LEASE=$RUN/lease
 T=77 CAR=78
-P_DNS=7708 P_MAIN=7710 P_KIA=7711 P_MODEM=7712 P_OWN=7714 P_HOTSPOT=7715 P_WIRED=7720
+P_DNS=7708 P_MAIN=7710 P_KIA=7711 P_MODEM=7712 P_OWN=7716 P_HOTSPOT=7717 P_WIRED=7720
 P_LAST=32765 # just before the main table's own rule, after any of Android's
 CH=NEM_USBETH
 IPT=iptables
@@ -56,7 +56,7 @@ dhcp_start() {
 }
 
 rules_off() {
-    for p in $P_MODEM $((P_MODEM + 1)) $P_MAIN $P_OWN $P_HOTSPOT $P_WIRED; do
+    for p in $P_MODEM $((P_MODEM + 1)) $((P_MODEM + 2)) $((P_MODEM + 3)) $P_MAIN $P_OWN $P_HOTSPOT $P_WIRED; do
         while ip rule del pref $p 2>/dev/null; do :; done
     done
     # by table: Android may have rules of its own with this number
@@ -68,14 +68,15 @@ rules_off() {
     ip route flush table $CAR 2>/dev/null
 }
 modem() { # "<address> <its table>" for each modem link: what the car sends from there stays there
-    for m in rmnet0 rmnet1; do
-        [ -d /sys/class/net/$m ] || continue
+    for m in /sys/class/net/rmnet*; do
+        m=${m##*/}
         ip -4 -o addr show dev $m 2>/dev/null | while read -r _ _ _ a _; do
-            t=$CAR
+            t=
+            [ "$m" = "${car#* }" ] && t=$CAR
             for x in 60 61; do
-                if ip route show table $x 2>/dev/null | grep -q " dev $m "; then t=$x; fi
+                if ip route show table $x 2>/dev/null | grep -q "^default .*dev $m "; then t=$x; fi
             done
-            echo "${a%%/*} $t"
+            if [ -n "$t" ]; then echo "${a%%/*} $t"; fi
         done
     done
 }
@@ -97,7 +98,7 @@ rules_on() {
     fi
     n=0
     print -r -- "$modem" | while read -r a t; do
-        [ -n "$a" ] && [ $n -lt 2 ] || continue
+        [ -n "$a" ] && [ $n -lt 4 ] || continue
         ip rule add pref $((P_MODEM + n)) from "$a" lookup "$t"
         n=$((n + 1))
     done
@@ -198,8 +199,8 @@ net_up() { # from the lease
     done
     net=$("$BB" ipcalc -n "$addr/$bits")
     net=${net#NETWORK=}
-    modem=$(modem)
     car=$(car_default)
+    modem=$(modem)
     now="$addr/$bits $gw $dns $modem $car $(ip -4 -o addr show dev wlan0 2>/dev/null)"
     if [ "$now" != "$applied" ]; then
         net_down

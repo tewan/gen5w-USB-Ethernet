@@ -30,7 +30,20 @@ S
 stub ndc <<'S'
 #!/system/bin/sh
 echo "$*" >> /tmp/ndc
-echo "200 0 Resolver command succeeded"
+m=/tmp/ndcmap; touch $m
+ok() { echo "200 0 Resolver command succeeded"; exit 0; }
+bad() { echo "400 0 Resolver command failed (Invalid argument)"; exit 0; }
+case $2 in
+    setifaceforuidrange)
+        [ $# = 5 ] || { echo "500 0 Wrong number of arguments"; exit 0; }
+        while read -r i l h; do [ $4 -le $h ] && [ $5 -ge $l ] && bad; done < $m
+        echo "$3 $4 $5" >> $m ;;
+    clearifaceforuidrange)
+        [ $# = 4 ] || { echo "500 0 Wrong number of arguments"; exit 0; }
+        f=; while read -r i l h; do if [ "$l $h" = "$3 $4" ]; then f=1; else echo "$i $l $h"; fi; done < $m > $m.new
+        mv $m.new $m; [ -n "$f" ] || bad ;;
+esac
+ok
 S
 stub nemesis <<'S'
 #!/system/bin/sh
@@ -46,12 +59,13 @@ LD_LIBRARY_PATH=/usr/lib/arm-linux-gnueabihf exec /bin/ip6tables "$@"
 S
 stub pm <<'S'
 #!/system/bin/sh
-if [ "$3" = -3 ]; then echo package:org.jellyfin.androidtv; echo package:com.added.system; exit; fi
+if [ "$3" = -3 ]; then echo package:com.added.app; echo package:com.added.system; exit; fi
 for p in android com.hkmc.telematics com.hkmc.app com.android.providers.downloads com.nemesis.manager; do echo "package:$p"; done
 S
 mkdir -p "$r/data/system" "$r/data/user/0"
 cat > "$r/data/system/packages.list" <<'S'
-org.jellyfin.androidtv 10050 0 /data/data/org.jellyfin.androidtv default
+com.added.app 10050 0 /data/data/com.added.app default
+org.jellyfin.gen5w.debug 10051 0 /data/data/j default
 com.nemesis.manager 10005 0 /data/data/com.nemesis.manager default
 android 1000 0 /data/system platform
 com.hkmc.app 10003 0 /data/data/com.hkmc.app platform
