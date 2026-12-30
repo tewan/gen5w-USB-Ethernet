@@ -18,36 +18,40 @@ SYSTEM="1000 1001 1021"         # system, radio, gps
 users() { # sets kia and others: user ranges that may and may not
     packages=" $(pm list packages -s 2>/dev/null | while read -r l; do print -rn -- "${l#package:} "; done)"
     case $packages in *" android "*) ;; *) return 1 ;; esac
-    good=" " bad=" "
+    good=" " bad=" " added=" "
+    listed=$(cat /data/system/packages.list)
     while read -r name uid _; do
         case $packages in
             *" $name "*)
                 case $name in
-                    com.nemesis.*|com.android.browser|com.android.providers.downloads|com.android.providers.media) bad="$bad$uid " ;;
+                    com.nemesis.*|com.android.browser|com.android.providers.downloads|com.android.providers.media)
+                        bad="$bad$uid "
+                        case $added in *" $uid "*) ;; *) added="$added$uid " ;; esac ;;
                     *) good="$good$uid " ;;
                 esac ;;
             *)
                 bad="$bad$uid "
+                # Jellyfin's package sets its own DNS choice, and stops working if somebody else did
+                case $name in org.jellyfin.*) ;; *)
+                    if [ "$uid" -ge 10000 ]; then case $added in *" $uid "*) ;; *) added="$added$uid " ;; esac; fi ;;
+                esac
                 # shares a system user with Kia's software: no rule can tell them apart
                 if [ "$uid" -lt 10000 ]; then say "Cannot keep $name off the modem: it runs as the car's own user $uid"; fi ;;
         esac
     done < /data/system/packages.list
-    kia=$SYSTEM others="1013 2000" from= u=10000
+    kia=$SYSTEM others="1013 2000$added" from= u=10000
     [ "$root" = 1 ] || others="0 $others"
     [ "$root" = 1 ] && kia="0 $kia"
-    no=10000
     while [ $u -le 10999 ]; do
         ok=0
         case $good in *" $u "*) case $bad in *" $u "*) ;; *) ok=1 ;; esac ;; esac
         if [ $ok = 1 ] && [ -z "$from" ]; then
             from=$u
-            [ $no -lt $u ] && others="$others $no-$((u - 1))"
         elif [ $ok = 0 ] && [ -n "$from" ]; then
-            kia="$kia $from-$((u - 1))" from= no=$u
+            kia="$kia $from-$((u - 1))" from=
         fi
         u=$((u + 1))
     done
-    others="$others $no-19999"
     # the same for a second Android user, if the car has one
     k=$kia o=$others
     for d in /data/user/*; do
@@ -122,15 +126,23 @@ servers() { # the modem's DNS servers
 }
 names_off() { # exactly what was set, because Android keeps a list
     [ -f "$RUN/names" ] || return
-    while read -r i l h; do ndc resolver clearifaceforuidrange "$i" "$l" "$h" >/dev/null 2>&1; done < "$RUN/names"
+    while read -r i l h; do
+        # 4.4.2 wants the range alone, later 4.4 the interface too
+        case $(ndc resolver clearifaceforuidrange "$l" "$h" 2>&1) in
+            *200*) ;;
+            *) ndc resolver clearifaceforuidrange "$i" "$l" "$h" >/dev/null 2>&1 ;;
+        esac
+    done < "$RUN/names"
     rm -f "$RUN/names"
 }
-names_set() { # interface, user ranges
+names_set() { # interface, users or ranges of them
     i=$1; shift
     for r in "$@"; do
-        case $(ndc resolver setifaceforuidrange "$i" "${r%-*}" "${r#*-}" 2>&1) in
+        out=$(ndc resolver setifaceforuidrange "$i" "${r%-*}" "${r#*-}" 2>&1)
+        case $out in
             *200*) echo "$i ${r%-*} ${r#*-}" >> "$RUN/names" ;;
-            *) names=failed ;;
+            # Android refuses a user that is in a range already: another package looks after that one
+            *) say "DNS choice for user $r refused: $out"; names=failed ;;
         esac
     done
 }
@@ -190,7 +202,7 @@ guard() { # every turn of the service; it acts when the connection changed, and 
     if [ "$guarded" != 1 ]; then guard_status "Not guarded (switched off)"; return; fi
     if [ -z "$kia" ] && ! users; then
         # Android's package list is not there yet: the car's system users only, until it is
-        kia=$SYSTEM others="0 1013 2000 10000-19999"
+        kia=$SYSTEM others=
         guard_ok || guard_on
         kia=
         return
@@ -198,6 +210,10 @@ guard() { # every turn of the service; it acts when the connection changed, and 
     look=$((look + 1))
     if [ "$state" = "$applied" ] && [ -n "$look" ] && [ $look -lt 10 ]; then return; fi
     look=0
+    if [ "$(cat /data/system/packages.list)" != "$listed" ]; then # an app came or went
+        users || { kia=; return; }
+        state=stale
+    fi
     if ! guard_ok; then
         guard_on
         if ! guard_ok; then

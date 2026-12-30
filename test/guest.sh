@@ -60,7 +60,10 @@ modem_only_kia() {
     ok "$1: downloads for other apps neither" silent 10004
     ok "$1: root scripts neither" silent 0
     ok "$1: a media player neither" silent 1013
-    ok "$1: added apps' lookups lead nowhere" $b grep -q "nemnone0 10004 19999" $A/run/names
+    ok "$1: added apps' lookups lead nowhere" $b grep -q "nemnone0 10050 10050" /tmp/ndcmap
+    ok "$1: NEMESIS Manager's too" $b grep -q "nemnone0 10005 10005" /tmp/ndcmap
+    no "$1: Jellyfin's DNS choice is left to its own package" $b grep -q " 10051 " /tmp/ndcmap
+    ok "$1: the guard says it is complete" $b grep -qx "Only the car's own software may use it" $A/run/modem
 }
 
 # ---- the real drivers, then the emulated adapter's
@@ -112,7 +115,8 @@ sleep 5
 ok "cable: Kia's apps stay on the modem" by 10003 rmnet0
 ok "cable: Android's system user too" by 1000 rmnet0
 for u in 10050 10005 10004 0 1013; do ok "cable: user $u goes by the cable" by $u ethusb0; done
-ok "cable: Kia's lookups go to the modem's DNS" $b grep -q "rmnet0 10002 10003" $A/run/names
+ok "cable: Kia's lookups go to the modem's DNS" $b grep -q "rmnet0 10002 10003" /tmp/ndcmap
+no "cable: no lookup is still sent nowhere" $b grep -q nemnone0 /tmp/ndcmap
 ok "cable: that server is reached by the modem" via 100.77.12.3 rmnet0
 sent() { # link, uid, address: a connection attempt leaves by this link
     a0=$(tx $1); $b timeout 3 /bin/as $2 $b wget -q -O - http://$3/ >/dev/null 2>&1; a1=$(($(tx $1) - a0)); echo "$a1 bytes by $1"; [ $a1 -gt 0 ]
@@ -152,7 +156,7 @@ ok "repeats DNS" $b grep -q "setdefaultif ethusb0" /tmp/ndc
 kill -15 $svc; $b usleep 200000; kill -9 $svc 2>/dev/null
 sleep 5
 $B ip rule show > /tmp/now; ok "stopped: rules gone" $b cmp /tmp/rule.before /tmp/now
-ok "stopped: DNS choices gone" [ ! -f $A/run/names ]
+ok "stopped: DNS choices gone" [ ! -s /tmp/ndcmap ]
 ok "stopped: rp_filter as before" $b cmp /tmp/rp.before /proc/sys/net/ipv4/conf/rmnet0/rp_filter
 main > /tmp/now; ok "stopped: car's routes as before" $b cmp /tmp/main.before /tmp/now
 fw > /tmp/now; ok "stopped: firewall as before" $b cmp /tmp/fw.before /tmp/now

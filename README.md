@@ -2,13 +2,13 @@
 
 # gen5w-USB-Ethernet
 
-**1.0-alpha**, a [NEMESIS](https://github.com/xwtk/hmg_nemesis) package
+**1.0.1-alpha**, a [NEMESIS](https://github.com/xwtk/hmg_nemesis) package
 
 Wired internet for the head unit through a USB Ethernet adapter, by DHCP, next to wireless CarPlay.
 For kernel `3.18.24-tcc` on `tcc803x` (EV6, Ioniq 5) and `tcc897x`.
 
-**Status: tested in an emulator only.** The drivers load in the same kernel version and everything around them is
-tested (`test.sh`), but no real adapter and no real car has run this yet.
+**Status: early.** 1.0-alpha connected in one car: a 2022 Kia EV6 (`tcc803x`) with an ASIX AX88179 adapter (`0b95:1790`)
+got an address, and the NEMESIS store worked over the cable. 1.0.1-alpha is tested in an emulator only (`test.sh`).
 
 > [!WARNING]
 > **Use at your own risk.** This changes software in your car and runs as root on its head unit.
@@ -38,10 +38,11 @@ Makers change chips between revisions, so check the USB ID on a PC. The other en
 
 ## Install
 
-1. Unzip `gen5w-usb-ethernet-1.0-alpha.zip` to the root of a FAT32 stick: `NEMESIS.data` and `packages/`.
+1. Unzip `gen5w-usb-ethernet-1.0.1-alpha.zip` to the root of a FAT32 stick: `NEMESIS.data` and `packages/`.
 2. Parked, plug it into the USB data port and install through NEMESIS. Take the stick out.
 3. Plug in the adapter with the router on, and restart the head unit.
-4. Open **gen5w-USB-Ethernet** in NEMESIS Manager. *Connection* should say `Connected: <address>`.
+4. After an update from 1.0-alpha, restart once more: it can leave DNS choices behind that only a restart clears.
+5. Open **gen5w-USB-Ethernet** in NEMESIS Manager. *Connection* should say `Connected: <address>`.
 
 **Remove:** uninstall it in NEMESIS. **If the unit misbehaves:** unplug the adapter, restart, uninstall.
 
@@ -98,7 +99,11 @@ it needs. The report counts what was refused.
 
 ## Known limits
 
-- An app that asks Android "is there a network?" may hear "no" when the car's modem is off, although there is one.
+- **Some apps refuse the cable.** Android 4.4 still names the car's modem as the active connection, and apps that never
+  use the modem then block themselves: Gen5W Web Browser and Gen5W YouTube App up to 1.0.3, and Jellyfin on GEN5W up to
+  1.0.1 (which accepts only `wlan0`). They have to look at the default route, as NEMESIS Manager does: the cable is
+  `ethusb0`, first in `/proc/net/route`.
+- The head unit may say that the USB device or its media is not supported when the adapter is plugged in.
 - IPv4 only.
 
 ## Build
@@ -107,7 +112,7 @@ Needs Ubuntu 24.04 on x86-64: a PC, a VM or WSL2. Keep the folder on the Linux s
 
 ```sh
 sudo bash build/setup.sh    # once: compilers
-bash build.sh               # dist/gen5w-usb-ethernet-1.0-alpha.zip
+bash build.sh               # dist/gen5w-usb-ethernet-1.0.1-alpha.zip
 ```
 
 Or with Docker: `docker build -t usbeth . && docker run --rm -v "$PWD:/src" usbeth`. (The Docker way has not been run.)
@@ -136,4 +141,3 @@ version, pass on its source too.
   [GRT47's HKG USB Wi-Fi](https://github.com/GRT47/HKG_5W_USB_Wlan)
 - Drivers: Linux 3.18.24 and Realtek r8152 2.22.1. DHCP client: BusyBox 1.36.1. `build.sh` fetches their exact sources,
   and each release has copies of them attached.
-
