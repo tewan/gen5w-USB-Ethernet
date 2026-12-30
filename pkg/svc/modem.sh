@@ -7,8 +7,8 @@
 # With the cable in, the car's own software still goes by the modem, with the modem's DNS, as Kia set it up.
 #
 # DNS: Android 4.4 looks names up in one root process for everybody, so the firewall cannot tell who asked. Android
-# can give each user another "interface" for lookups, though. Without the cable, everybody else gets one that
-# leads nowhere.
+# can give each user another "interface" for lookups, though: the cable for everybody else, and without the cable one
+# that leads nowhere.
 GUARD=NEM_GUARD PASS=NEM_GUARD_PASS KIA=NEM_KIA
 MARK=0x4b1a
 SIM="rmnet ccmni pdp ppp wwan"  # what a modem's interface may be called
@@ -150,8 +150,10 @@ names_on() {
     if [ -z "$applied" ]; then
         ndc resolver setifdns $NODNS "" $DEAD >/dev/null 2>&1
         names_set $NODNS $others
-    elif [ -n "$car" ] && [ -n "$nameservers" ]; then
-        names_set "${car#* }" $kia
+    else
+        # Android makes the modem the default for lookups again whenever the modem reconnects. A user's own choice stays.
+        names_set "$IF" $others
+        if [ -n "$car" ] && [ -n "$nameservers" ]; then names_set "${car#* }" $kia; fi
     fi
 }
 

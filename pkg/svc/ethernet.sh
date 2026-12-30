@@ -157,7 +157,7 @@ dns_pick() { # until one was found, again every 30 s: a router that has just sta
         for a in $lan; do if answers "$a"; then dns=$a; break; fi; done
         if [ -z "$dns" ]; then dns="$DNS $lan" note=", but no answer from the internet"; fi
     fi
-    if [ "$dns" != "$was" ]; then dns_on; say "DNS: $dns$note"; fi
+    if [ "$dns" != "$was" ]; then dns_on; ndc resolver flushif "$IF" >/dev/null 2>&1; say "DNS: $dns$note"; fi
     status "Connected: $addr$note"
 }
 dns_off() {

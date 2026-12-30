@@ -2,13 +2,13 @@
 
 # gen5w-USB-Ethernet
 
-**1.1.1-alpha**, a [NEMESIS](https://github.com/xwtk/hmg_nemesis) package
+**1.1.2-alpha**, a [NEMESIS](https://github.com/xwtk/hmg_nemesis) package
 
 Wired internet for the head unit through a USB Ethernet adapter, by DHCP, next to wireless CarPlay.
 For kernel `3.18.24-tcc` on `tcc803x` (EV6, Ioniq 5) and `tcc897x`.
 
 **Status: early.** 1.0-alpha and 1.0.1-alpha connected in one car: a 2022 Kia EV6 (`tcc803x`) with an ASIX AX88179 adapter
-(`0b95:1790`) got an address, and the NEMESIS store worked over the cable. 1.1.1-alpha is tested in an emulator only (`test.sh`). The emulator has no
+(`0b95:1790`) got an address, and the NEMESIS store worked over the cable. 1.1.2-alpha is tested in an emulator only (`test.sh`). The emulator has no
 Android, so *App compatibility* has only been tested in parts: do not rely on it yet.
 
 > [!WARNING]
@@ -39,7 +39,7 @@ Makers change chips between revisions, so check the USB ID on a PC. The other en
 
 ## Install
 
-1. Unzip `gen5w-usb-ethernet-1.1.1-alpha.zip` to the root of a FAT32 stick: `NEMESIS.data` and `packages/`.
+1. Unzip `gen5w-usb-ethernet-1.1.2-alpha.zip` to the root of a FAT32 stick: `NEMESIS.data` and `packages/`.
 2. Parked, plug it into the USB data port and install through NEMESIS. Take the stick out.
 3. Plug in the adapter with the router on, and restart the head unit.
 4. After an update from 1.0-alpha, restart once more: it can leave DNS choices behind that only a restart clears.
@@ -121,6 +121,8 @@ For developers, without any of this: the cable is `ethusb0`, the first default r
 
 ## Known limits
 
+- Do not run it together with another package that brings internet to the head unit by its own default route and DNS, such as
+  [YAWL USB Tether](https://github.com/alexkozler/Gen5W-YAWL-USB-Tether) (a phone's USB tethering) or YAWL AA Tunnel.
 - **Some apps say there is no internet**, although the cable works: see App compatibility.
 - The head unit may still say that the USB device or its media is not supported. The drivers now keep the adapter's arrival
   from every other program, but only once they are loaded, some seconds into the start.
@@ -133,7 +135,7 @@ Needs Ubuntu 24.04 on x86-64: a PC, a VM or WSL2. Keep the folder on the Linux s
 
 ```sh
 sudo bash build/setup.sh    # once: compilers
-bash build.sh               # dist/gen5w-usb-ethernet-1.1.1-alpha.zip
+bash build.sh               # dist/gen5w-usb-ethernet-1.1.2-alpha.zip
 ```
 
 Or with Docker: `docker build -t usbeth . && docker run --rm -v "$PWD:/src" usbeth`. (The Docker way has not been run.)

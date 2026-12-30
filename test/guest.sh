@@ -132,6 +132,8 @@ ok "cable: Kia's apps stay on the modem" by 10003 rmnet0
 ok "cable: Android's system user too" by 1000 rmnet0
 for u in 10050 10005 10004 0 1013; do ok "cable: user $u goes by the cable" by $u ethusb0; done
 ok "cable: Kia's lookups go to the modem's DNS" $b grep -q "rmnet0 10002 10003" /tmp/ndcmap
+ok "cable: added apps' lookups are tied to the cable" $b grep -q "ethusb0 10050 10050" /tmp/ndcmap
+ok "cable: NEMESIS Manager's too" $b grep -q "ethusb0 10005 10005" /tmp/ndcmap
 no "cable: no lookup is still sent nowhere" $b grep -q nemnone0 /tmp/ndcmap
 ok "cable: that server is reached by the modem" via 100.77.12.3 rmnet0
 sent() { # link, uid, address: a connection attempt leaves by this link
