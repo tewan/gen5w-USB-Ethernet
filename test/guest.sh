@@ -171,10 +171,42 @@ fw | $b grep -v NEM_GUARD > /tmp/now; ok "stopped: firewall as before" $b cmp /t
 ok "stopped: the modem is still guarded" silent 10050
 ok "stopped: Kia's apps still reach the internet" by 10003 rmnet0
 no "stopped: DHCP client gone" $b pgrep -f udhcpc
+ok "app compatibility is off by default" [ -z "$($b ls /tmp | $b grep '^prop')" ]
+
+# ---- app compatibility
+props() { for f in /tmp/prop.wrap.*; do [ -s "$f" ] && [ -n "$(cat "$f")" ] && echo "${f#/tmp/prop.wrap.}"; done; }
+set_for() { for _ in $($b seq 1 60); do [ -f $A/run/apps ] && break; sleep 1; done; cat $A/run/apps; echo "set for: $(props)"; [ "$(echo $(props))" = "$1" ]; }
+umask 077
+echo 1 > /tmp/toggle; chmod 644 /tmp/toggle
+/bin/as 10053 $b sleep 400 & helper=$!
+sh $A/svc/ethernet.sh > /tmp/svc 2>&1 & svc=$!
+ok "apps: only added ones that use the internet, do not run yet, and share no name with the car's" set_for "com.added.app com.added.long.name.of.an."
+ok "apps: the check ran as the app itself" $b grep -q "^uid 10050 class /data/gen5w.eth/app.jar args /system/bin gen5w.ethernet.Front check" /tmp/started.10050
+$b rm -f /tmp/started.10050
+start() { /bin/as 10050 $(cat /tmp/prop.wrap.com.added.app) /system/bin/app_process /system/bin --application "--nice-name=com.added.app" "$@"; cat /tmp/started.10050; }
+start com.android.internal.os.WrapperInit 41 19 android.app.ActivityThread > /dev/null
+ok "apps: Android's way to start one gets the class in front" $b grep -qx "uid 10050 class /data/gen5w.eth/app.jar args /system/bin --application --nice-name=com.added.app gen5w.ethernet.Front 41 19 android.app.ActivityThread" /tmp/started.10050
+start com.example.Other 1 > /dev/null
+ok "apps: anything else is started as it is" $b grep -qx "uid 10050 class  args /system/bin --application --nice-name=com.added.app com.example.Other 1" /tmp/started.10050
+ok "apps: and the connection is up as before" wait_for "Connected: " 60
+kill -15 $svc; sleep 3; kill $helper
+echo 0 > /tmp/toggle
+sh $A/svc/ethernet.sh > /tmp/svc 2>&1 & svc=$!
+sleep 9
+ok "apps: switched off, nothing is left" [ -z "$(props)" ]
+kill -15 $svc; sleep 3
+echo 1 > /tmp/toggle; echo > /tmp/check.fails; chmod 644 /tmp/check.fails; rm -f $A/run/apps
+sh $A/svc/ethernet.sh > /tmp/svc 2>&1 & svc=$!
+ok "apps: where the check fails, none is touched" set_for ""
+ok "apps: and the page says so" $b grep -q "^Off: does not work on this head unit" $A/run/apps
+kill -15 $svc; sleep 3
+rm -f /tmp/check.fails
 sh $A/svc/ethernet.sh > /tmp/svc 2>&1 & svc=$!
 ok "starts again" wait_for "Connected: " 60
+sh $A/scripts/report.sh; $b grep -A12 "app compatibility" /data/nemesis/logs/usb.ethernet/usb-ethernet.log | $b tail -14
 kill -15 $svc; sleep 1
 (cd $A && sh $A/scripts/remove.sh); ok "uninstall hook succeeds" [ $? = 0 ]
+ok "apps: uninstalled, no property and no file left" [ -z "$(props)$($b ls -d /data/gen5w.eth 2>/dev/null)" ]
 no "drivers unloaded" [ -d /sys/module/r8152 ]
 fw > /tmp/now; ok "uninstalled: firewall as before" $b cmp /tmp/fw.before /tmp/now
 $B ip rule show > /tmp/now; ok "uninstalled: rules gone" $b cmp /tmp/rule.before /tmp/now

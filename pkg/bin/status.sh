@@ -30,6 +30,10 @@ if [ "$1" = -v ]; then
         done < /data/system/packages.list
     done
     echo "--- tables 60 and 61"; for t in 60 61; do "$D/bin/busybox" ip route show table $t; done
+    echo "--- app compatibility: $(nemesis setting get usb.ethernet apps)"
+    for f in apps apps.check; do if [ -f "$D/run/$f" ]; then cat "$D/run/$f"; fi; done
+    getprop | grep '^\[wrap\.'; ls -l /data/gen5w.eth
+    logcat -d -v time -s USB-ETH AndroidRuntime:W dalvikvm:E 2>/dev/null | grep -E 'USB-ETH|gen5w|wrap' | grep -v 'I/USB-ETH'
     echo "--- after the adapter was plugged in"; if [ -f "$D/run/plugged" ]; then cat "$D/run/plugged"; fi
     echo "--- app packages"; for f in /data/nemesis/apps/*/NEMESIS.data; do
         case $f in */jellyfin*|*/deflight*|*browser*) echo "$f: $(grep '^package-version' "$f")" ;; esac

@@ -12,6 +12,7 @@ STAGE = "-alpha"   # NEMESIS takes only numbers in package-version; empty for a 
 MODULES = ("r8152.ko", "asix.ko", "ax88179_178a.ko")
 
 files = {str(p.relative_to(pkg)): p.read_bytes() for p in sorted(pkg.rglob("*")) if p.is_file()}
+files["bin/app.jar"] = (built / "app.jar").read_bytes()
 files["bin/busybox"] = (built / "busybox").read_bytes()
 for soc in ("tcc803x", "tcc897x"):
     for m in MODULES:

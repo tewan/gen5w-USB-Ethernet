@@ -2,13 +2,14 @@
 
 # gen5w-USB-Ethernet
 
-**1.0.2-alpha**, a [NEMESIS](https://github.com/xwtk/hmg_nemesis) package
+**1.1.0-alpha**, a [NEMESIS](https://github.com/xwtk/hmg_nemesis) package
 
 Wired internet for the head unit through a USB Ethernet adapter, by DHCP, next to wireless CarPlay.
 For kernel `3.18.24-tcc` on `tcc803x` (EV6, Ioniq 5) and `tcc897x`.
 
 **Status: early.** 1.0-alpha and 1.0.1-alpha connected in one car: a 2022 Kia EV6 (`tcc803x`) with an ASIX AX88179 adapter
-(`0b95:1790`) got an address, and the NEMESIS store worked over the cable. 1.0.2-alpha is tested in an emulator only (`test.sh`).
+(`0b95:1790`) got an address, and the NEMESIS store worked over the cable. 1.1.0-alpha is tested in an emulator only (`test.sh`). The emulator has no
+Android, so *App compatibility* has only been tested in parts: do not rely on it yet.
 
 > [!WARNING]
 > **Use at your own risk.** This changes software in your car and runs as root on its head unit.
@@ -38,7 +39,7 @@ Makers change chips between revisions, so check the USB ID on a PC. The other en
 
 ## Install
 
-1. Unzip `gen5w-usb-ethernet-1.0.2-alpha.zip` to the root of a FAT32 stick: `NEMESIS.data` and `packages/`.
+1. Unzip `gen5w-usb-ethernet-1.1.0-alpha.zip` to the root of a FAT32 stick: `NEMESIS.data` and `packages/`.
 2. Parked, plug it into the USB data port and install through NEMESIS. Take the stick out.
 3. Plug in the adapter with the router on, and restart the head unit.
 4. After an update from 1.0-alpha, restart once more: it can leave DNS choices behind that only a restart clears.
@@ -99,12 +100,27 @@ What it cannot do:
 If a Kia Connect feature fails, uninstall the package to see whether it is the cause, and open an issue with the report,
 which counts what was refused.
 
+## App compatibility
+
+Android 4.4 still names the car's modem as the active connection, and apps that never use the modem then block themselves,
+such as Gen5W Web Browser and Gen5W YouTube App up to 1.0.3. *App compatibility (experimental)* on the package's page is
+for them. It is off by default. **Restart the head unit after changing it.**
+
+- Android starts each added app with one small class of this package in front (`app/src`). When the app asks what the
+  connection is, it hears "Ethernet, connected" while the cable is the default route, and Android's own answer otherwise.
+- It uses `wrap.<app>`, a system property of Android's own for starting an app through a tool. **No app and no part of Android
+  is changed**, a restart clears the properties, and with the switch off they do not come back.
+- The car's own software is never on the list, nor NEMESIS Manager, nor what already runs when the car has started.
+- Before it touches an app, it tries the same thing on its own, as that app. If that fails, it stays off and says so.
+- Apps on the list take longer to open, because Android does not start them from its prepared process.
+- It does not help apps that insist on Wi-Fi or on one interface (Jellyfin on GEN5W up to 1.0.1), or that only listen for
+  Android's announcements. The firewall is not affected: an app that is on the list still cannot use the modem.
+
+For developers, without any of this: the cable is `ethusb0`, the first default route in `/proc/net/route`.
+
 ## Known limits
 
-- **Some apps refuse the cable.** Android 4.4 still names the car's modem as the active connection, and apps that never
-  use the modem then block themselves: Gen5W Web Browser and Gen5W YouTube App up to 1.0.3, and Jellyfin on GEN5W up to
-  1.0.1 (which accepts only `wlan0`). They have to look at the default route, as NEMESIS Manager does: the cable is
-  `ethusb0`, first in `/proc/net/route`.
+- **Some apps say there is no internet**, although the cable works: see App compatibility.
 - The head unit may still say that the USB device or its media is not supported. The drivers now keep the adapter's arrival
   from every other program, but only once they are loaded, some seconds into the start.
 - Names that only your router knows do not resolve (see DNS above). Use the address of a server at home instead.
@@ -116,7 +132,7 @@ Needs Ubuntu 24.04 on x86-64: a PC, a VM or WSL2. Keep the folder on the Linux s
 
 ```sh
 sudo bash build/setup.sh    # once: compilers
-bash build.sh               # dist/gen5w-usb-ethernet-1.0.2-alpha.zip
+bash build.sh               # dist/gen5w-usb-ethernet-1.1.0-alpha.zip
 ```
 
 Or with Docker: `docker build -t usbeth . && docker run --rm -v "$PWD:/src" usbeth`. (The Docker way has not been run.)

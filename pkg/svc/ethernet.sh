@@ -22,6 +22,7 @@ CH=NEM_USBETH
 DNS="1.1.1.1 8.8.8.8" # for everything on the cable, whatever the router offers
 IPT=iptables
 . "$D/svc/modem.sh"
+. "$D/svc/apps.sh"
 
 say() { echo "$(date '+%m-%d %H:%M:%S') $*"; log -t USB-ETH "$*"; }
 ip() { "$BB" ip "$@"; }
@@ -178,7 +179,7 @@ down() {
     kia_off
     rules_off
     firewall_off
-    [ "$1" = keep ] || guard_off
+    if [ "$1" != keep ]; then apps_off; guard_off; fi
 }
 
 in_car() { # is $1 an address of the car itself, on another network?
@@ -296,11 +297,14 @@ while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2 & wait $!; done
 sleep 5 & wait $!
 down keep # what a killed service left, but not the guard: that only gets replaced
 shown= last= applied= lease= watch=0 seen=0 slow=0
-kia= others= state=start look=0 names= guard_shown= car= nameservers=
+helped=$(nemesis setting get usb.ethernet apps)
+[ "$helped" = 1 ] || apps_off
+kia= others= apps_for=none state=start look=0 names= guard_shown= car= nameservers=
 say "Started on $soc"
 while :; do
     keep
     guard
+    apps
     watch
     sleep 3 & wait $!
 done
