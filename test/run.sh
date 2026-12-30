@@ -5,7 +5,7 @@ set -e
 here=$(cd "$(dirname "$0")" && pwd)
 z=$1 root=$2 out=$3 net=$4 gw=$5 name=$6
 mkdir -p "$out"
-cp "$here/guest.sh" "$root/guest.sh"
+cp "$here/guest.sh" "$here/modes.sh" "$root/"
 echo "$name" > "$root/scenario"
 (cd "$root" && find . | cpio -o -H newc --quiet | gzip -1) > "$out/$name.cpio.gz"
 log=$out/$name.log mon=$out/$name.mon

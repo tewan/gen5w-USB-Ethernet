@@ -98,7 +98,7 @@ exit 0
 S
 cp -r "$pkg" "$r/data/nemesis/apps/usb.ethernet"
 find "$r/data/nemesis/apps" -type f -exec chmod 644 {} +   # an unzip may drop the modes
-mkdir "$r/bin/rig"; cp "$pkg/bin/busybox" "$r/bin/rig/busybox"; chmod 755 "$r/bin/rig/busybox"; cp "$ko" "$r/cdc_ether.ko"
+mkdir "$r/bin/rig"; cp "$pkg/bin/busybox" "$r/bin/rig/busybox"; chmod 755 "$r/bin/rig/busybox"; cp "$ko" "$r/cdc_ether.ko"; mkdir "$r/drivers"; cp "$(dirname "$debs")"/drivers/*.ko "$r/drivers/"
 cat > "$r/init" <<'S'
 #!/bin/busybox sh
 /bin/busybox mount -t proc p /proc; /bin/busybox mount -t sysfs s /sys; /bin/busybox mount -t devtmpfs d /dev

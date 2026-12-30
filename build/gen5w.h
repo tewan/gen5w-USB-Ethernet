@@ -32,10 +32,47 @@ static inline void gen5w_hide(struct usb_interface *intf, bool hide)
 static const struct usb_device_id *gen5w_ids;
 static struct bus_type *gen5w_bus;
 
+/*
+ * Newer adapters (AX88179A, RTL8153) can work in two ways: their own, which is what these drivers speak, and a
+ * generic one. Linux prefers the generic one, and the car's kernel has cdc_ncm built in, which then owns the adapter.
+ * So the maker's own configuration is chosen here: the one that starts with a vendor-specific interface.
+ */
+static int __maybe_unused gen5w_own_config(struct usb_device *udev)
+{
+	struct usb_host_config *c = udev->config;
+	int i;
+
+	for (i = 0; c && i < udev->descriptor.bNumConfigurations; i++, c++)
+		if (c->desc.bNumInterfaces > 0 && c->intf_cache[0] &&
+		    c->intf_cache[0]->altsetting->desc.bInterfaceClass == USB_CLASS_VENDOR_SPEC)
+			return c->desc.bConfigurationValue;
+	return 0;
+}
+
+static bool __maybe_unused gen5w_ours(struct usb_device *udev)
+{
+	const struct usb_device_id *id;
+
+	for (id = gen5w_ids; id->match_flags; id++)
+		if ((id->match_flags & USB_DEVICE_ID_MATCH_DEVICE) == USB_DEVICE_ID_MATCH_DEVICE &&
+		    id->idVendor == le16_to_cpu(udev->descriptor.idVendor) &&
+		    id->idProduct == le16_to_cpu(udev->descriptor.idProduct))
+			return true;
+	return false;
+}
+
+/* For one that is set up the generic way already. The kernel does it a moment later, from a work queue. */
+static void __maybe_unused gen5w_switch(struct usb_device *udev)
+{
+	int own = gen5w_own_config(udev);
+
+	if (own && udev->actconfig && udev->actconfig->desc.bConfigurationValue != own)
+		usb_driver_set_configuration(udev, own);
+}
+
 static int __maybe_unused gen5w_added(struct notifier_block *nb, unsigned long action, void *data)
 {
 	struct device *dev = data;
-	const struct usb_device_id *id;
 	struct usb_device *udev;
 
 	if (action != BUS_NOTIFY_ADD_DEVICE || !dev->type || !dev->type->name)
@@ -43,13 +80,17 @@ static int __maybe_unused gen5w_added(struct notifier_block *nb, unsigned long a
 	if (!strcmp(dev->type->name, "usb_interface")) {
 		if (dev->parent && dev_get_uevent_suppress(dev->parent))
 			dev_set_uevent_suppress(dev, true);
+		udev = interface_to_usbdev(to_usb_interface(dev));
+		if (gen5w_ours(udev) && udev->actconfig && udev->actconfig->interface[0] == to_usb_interface(dev))
+			gen5w_switch(udev);
 	} else if (!strcmp(dev->type->name, "usb_device")) {
 		udev = to_usb_device(dev);
-		for (id = gen5w_ids; id->match_flags; id++)
-			if ((id->match_flags & USB_DEVICE_ID_MATCH_DEVICE) == USB_DEVICE_ID_MATCH_DEVICE &&
-			    id->idVendor == le16_to_cpu(udev->descriptor.idVendor) &&
-			    id->idProduct == le16_to_cpu(udev->descriptor.idProduct))
-				dev_set_uevent_suppress(dev, true);
+		if (gen5w_ours(udev)) {
+			dev_set_uevent_suppress(dev, true);
+			/* The kernel chooses next. For a device of this class it takes the first configuration */
+			if (udev->config && gen5w_own_config(udev) == udev->config[0].desc.bConfigurationValue)
+				udev->descriptor.bDeviceClass = USB_CLASS_VENDOR_SPEC;
+		}
 	}
 	return NOTIFY_DONE;
 }
@@ -62,12 +103,20 @@ static int __maybe_unused gen5w_find_bus(struct usb_device *udev, void *data)
 	return 1;
 }
 
+static int __maybe_unused gen5w_present(struct usb_device *udev, void *data)
+{
+	if (gen5w_ours(udev))
+		gen5w_switch(udev);	/* it was there before the driver */
+	return 0;
+}
+
 static void __maybe_unused gen5w_quiet(const struct usb_device_id *ids)
 {
 	gen5w_ids = ids;
 	usb_for_each_dev(NULL, gen5w_find_bus);
 	if (gen5w_bus && bus_register_notifier(gen5w_bus, &gen5w_nb))
 		gen5w_bus = NULL;
+	usb_for_each_dev(NULL, gen5w_present);
 }
 
 static void __maybe_unused gen5w_loud(void)
@@ -115,6 +164,10 @@ static int __maybe_unused gen5w_probe(struct usb_interface *intf, const struct u
 {
 	int ret;
 
+	/* the tables go by the adapter's ID, so they fit the generic configuration's interfaces too */
+	if (intf->cur_altsetting->desc.bInterfaceClass != USB_CLASS_VENDOR_SPEC &&
+	    gen5w_own_config(interface_to_usbdev(intf)))
+		return -ENODEV;
 	gen5w_hide(intf, true);
 	ret = usbnet_probe(intf, id);
 	if (ret)

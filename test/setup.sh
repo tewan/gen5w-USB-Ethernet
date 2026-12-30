@@ -11,10 +11,11 @@ if [ ! -f "$w/zImage" ]; then
     rm -rf "$k"; cp -r "$work/linux" "$k"; rm -rf "$k/include/mach"
     mk mrproper
     # the car's configuration, on an emulated board
-    grep -vE 'CONFIG_(ARCH_TCC|TCC_|MACH_TCC|CROSS_COMPILE|ARCH_MULTIPLATFORM|CMDLINE|DEBUG_INFO|DEBUG_LL|EARLY_PRINTK|PCI|VIRTIO|NETFILTER_XT_MATCH_OWNER|USB_OHCI|DEBUG_ICEDCC|DEBUG_UART)' \
+    grep -vE 'CONFIG_(ARCH_TCC|TCC_|MACH_TCC|CROSS_COMPILE|ARCH_MULTIPLATFORM|CMDLINE|DEBUG_INFO|DEBUG_LL|EARLY_PRINTK|PCI|VIRTIO|NETFILTER_XT_MATCH_OWNER|USB_OHCI|DEBUG_ICEDCC|DEBUG_UART|USB_NET_CDC_NCM|USB_DUMMY_HCD|USB_CONFIGFS)' \
         "$root/build/config_tcc803x.txt" > "$k/.config"
     for o in ARCH_MULTIPLATFORM ARCH_MULTI_V7 ARCH_VIRT PCI PCI_HOST_GENERIC USB_OHCI_HCD USB_OHCI_HCD_PCI SERIAL_AMBA_PL011 \
-        SERIAL_AMBA_PL011_CONSOLE VIRTIO VIRTIO_PCI VIRTIO_NET NETFILTER_XT_MATCH_OWNER DEVTMPFS DUMMY BLK_DEV_INITRD RD_GZIP; do echo "CONFIG_$o=y"; done >> "$k/.config"
+        SERIAL_AMBA_PL011_CONSOLE VIRTIO VIRTIO_PCI VIRTIO_NET NETFILTER_XT_MATCH_OWNER DEVTMPFS DUMMY BLK_DEV_INITRD RD_GZIP \
+        USB_NET_CDC_NCM USB_DUMMY_HCD USB_CONFIGFS USB_CONFIGFS_NCM USB_CONFIGFS_F_LB_SS; do echo "CONFIG_$o=y"; done >> "$k/.config"
     echo '# CONFIG_DEBUG_LL is not set' >> "$k/.config"
     yes "" 2>/dev/null | mk oldconfig >/dev/null 2>&1 || true
     # old section flags that a current assembler refuses
@@ -39,6 +40,9 @@ open(sys.argv[1], "w").write(s)
 P
 echo 'obj-m := cdc_ether.o' > "$m/Makefile"
 mk M="$m" modules 2>&1 | grep -v 'Symbol version' || true
+# The shipped drivers' source for this kernel: its struct device is not laid out like the car's (no PINCTRL, no PM domains)
+d=$w/drivers; rm -rf "$d"; cp -r "$work/out/tcc803x/src" "$d"; find "$d" -name '*.o' -delete -o -name '*.ko' -delete -o -name '*.mod.c' -delete
+mk M="$d" modules 2>&1 | grep -v 'Symbol version' || true
 cat > "$m/as.c" <<'C'
 #include <stdlib.h>
 #include <unistd.h>

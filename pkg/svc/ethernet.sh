@@ -274,7 +274,7 @@ keep() {
     if [ -z "$IF" ]; then
         if [ -n "$last" ]; then dhcp_stop; net_down; last=; fi
         other=$(taken)
-        if [ -n "$other" ]; then status "Another package's driver has the adapter ($other). Stop or uninstall that package, then restart"
+        if [ -n "$other" ]; then status "Another driver has the adapter ($other). Unplug it and plug it in again, or send the report"
         else status "No adapter"; fi
         return
     fi

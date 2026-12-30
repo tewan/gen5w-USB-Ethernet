@@ -15,6 +15,11 @@ manager() { # the interface NEMESIS Manager sees: first default of the lowest me
 answer() { $B ip route get 192.168.0.50 from 203.0.113.9 iif rmnet0 2>&1 | tee_grep "dev wlan0 "; }
 phone() { $B ip route get 203.0.113.9 from 192.168.0.50 iif wlan0 2>&1 | tee_grep "dev rmnet0 "; }
 
+if [ $S = modes ]; then
+    sh /modes.sh 0x0b95 0x1790 ax88179_178a
+    sh /modes.sh 0x0bda 0x8153 r8152
+    echo END; exit
+fi
 # ---- the car
 $b ifconfig lo 127.0.0.1 up
 mk() { $B ip link add dev "$1" type dummy 2>/dev/null || $b ip link add "$1" type dummy; $B ip link set dev $1 up; $B ip addr add $2 dev $1; }
@@ -94,7 +99,9 @@ esac
 ok "gets an address by DHCP" wait_for "Connected: " 60
 cat $A/run/status
 ok "adapter is ethusb0" [ -d /sys/class/net/ethusb0 ]
-no "adapter hidden from usbfs phone probing" $b dd if=$($b find /dev/bus/usb -type c | while read -r f; do echo $f; done | $b sort | $b tail -1) of=/dev/null bs=18 count=1
+usb=$(for v in /sys/bus/usb/devices/*/idVendor; do if [ "$(cat $v)" = 0525 ]; then v=${v%/*}; $b printf "/dev/bus/usb/%03d/%03d" $(cat $v/busnum) $(cat $v/devnum); fi; done)
+ok "the adapter's place in usbfs is $usb" [ -c "$usb" ]
+no "adapter hidden from usbfs phone probing" $b dd if=$usb of=/dev/null bs=18 count=1
 ok "internet goes out by the cable" via 203.0.113.5 ethusb0
 ok "a page loads over it (firewall set to drop)" get 203.0.113.5
 $b cat /tmp/out
@@ -153,7 +160,7 @@ sh $A/scripts/report.sh; cat /data/nemesis/logs/usb.ethernet/usb-ethernet.log
 echo "--- status"; sh $A/bin/status.sh
 
 $B ip link set dev ethusb0 down; $B ip link set dev ethusb0 name usb0; $B ip link set dev usb0 up
-ok "another driver has the adapter: the page says so" wait_for "Another package's driver has the adapter (usb0, cdc_ether)" 20
+ok "another driver has the adapter: the page says so" wait_for "Another driver has the adapter (usb0, cdc_ether)" 20
 m0=$(tx rmnet0); for _ in 1 2 3; do $b timeout 1 $b nslookup github.com 203.0.113.5 >/dev/null 2>&1; done
 ok "no cable: a root program's DNS question to a strange server does not leave by the modem" [ $(($(tx rmnet0) - m0)) -lt 60 ]
 m0=$(tx rmnet0); $b timeout 1 $b nslookup github.com 100.77.12.3 >/dev/null 2>&1
