@@ -7,9 +7,10 @@
 Wired internet for the head unit through a USB Ethernet adapter, by DHCP, next to wireless CarPlay.
 For kernel `3.18.24-tcc` on `tcc803x` (EV6, Ioniq 5) and `tcc897x`.
 
-**Status: early.** 1.0-alpha and 1.0.1-alpha connected in one car: a 2022 Kia EV6 (`tcc803x`) with an ASIX AX88179 adapter
-(`0b95:1790`) got an address, and the NEMESIS store worked over the cable. 1.1.4-alpha is tested in an emulator only (`test.sh`). The emulator has no
-Android, so *App compatibility* has only been tested in parts: do not rely on it yet.
+**Status: early, but working in one car**: a 2022 Kia EV6 (`tcc803x`) with an ASIX AX88179 adapter (`0b95:1790`). There,
+1.1.4-alpha connects, the NEMESIS store works over the cable, and with *App compatibility* on so do Gen5W YouTube App and
+Gen5W Web Browser. Jellyfin on GEN5W does not. Realtek adapters and `tcc897x` units have only been tested in an emulator or
+not at all.
 
 > [!WARNING]
 > **Use at your own risk.** This changes software in your car and runs as root on its head unit.
