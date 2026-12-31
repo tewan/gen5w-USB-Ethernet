@@ -2,13 +2,15 @@
 
 # gen5w-USB-Ethernet
 
-**1.0.1-alpha**, a [NEMESIS](https://github.com/xwtk/hmg_nemesis) package
+**1.1.4-alpha**, a [NEMESIS](https://github.com/xwtk/hmg_nemesis) package
 
 Wired internet for the head unit through a USB Ethernet adapter, by DHCP, next to wireless CarPlay.
 For kernel `3.18.24-tcc` on `tcc803x` (EV6, Ioniq 5) and `tcc897x`.
 
-**Status: early.** 1.0-alpha connected in one car: a 2022 Kia EV6 (`tcc803x`) with an ASIX AX88179 adapter (`0b95:1790`)
-got an address, and the NEMESIS store worked over the cable. 1.0.1-alpha is tested in an emulator only (`test.sh`).
+**Status: early, but working in one car**: a 2022 Kia EV6 (`tcc803x`) with an ASIX AX88179 adapter (`0b95:1790`). There,
+1.1.4-alpha connects, the NEMESIS store works over the cable, and with *App compatibility* on so do Gen5W YouTube App and
+Gen5W Web Browser. Jellyfin on GEN5W does not. Realtek adapters and `tcc897x` units have only been tested in an emulator or
+not at all.
 
 > [!WARNING]
 > **Use at your own risk.** This changes software in your car and runs as root on its head unit.
@@ -38,7 +40,7 @@ Makers change chips between revisions, so check the USB ID on a PC. The other en
 
 ## Install
 
-1. Unzip `gen5w-usb-ethernet-1.0.1-alpha.zip` to the root of a FAT32 stick: `NEMESIS.data` and `packages/`.
+1. Unzip `gen5w-usb-ethernet-1.1.4-alpha.zip` to the root of a FAT32 stick: `NEMESIS.data` and `packages/`.
 2. Parked, plug it into the USB data port and install through NEMESIS. Take the stick out.
 3. Plug in the adapter with the router on, and restart the head unit.
 4. After an update from 1.0-alpha, restart once more: it can leave DNS choices behind that only a restart clears.
@@ -71,7 +73,12 @@ Read it first: it holds network addresses and names of apps.
   (`wlan0`) and Kia's hosts on the modem keep theirs. The car's main table gets one line, a default route by the cable,
   while it is connected.
 - Phones on the hotspot are not given this connection, and IPv6, which CarPlay uses, is off on `ethusb0`.
-- The adapter is hidden from Android's check for Android Auto phones on USB.
+- The adapter is hidden from Android's check for Android Auto phones on USB, and the kernel does not announce it as a USB
+  device, only as a network.
+- Newer adapters (AX88179A, RTL8153) can also work in a generic way, and the car's kernel has a driver for that built in,
+  `cdc_ncm`. The drivers here choose the adapter's own way, or the car would keep it for itself as `usb0`.
+- DNS on the cable is 1.1.1.1 and 8.8.8.8, whatever the router offers. Only if neither answers, as on networks that block
+  other DNS servers, the router's own is used. Kia's software keeps the modem's own servers.
 - The firewall lets nothing start a connection into the car from the cable.
 
 ## The modem guard
@@ -90,20 +97,40 @@ What it cannot do:
 - **Changes inside Kia's own apps count as Kia's.** A package that patches a factory app, or an added app that runs as
   Android's system user, looks like the car itself. The second kind is named in the log and the report.
 - **It starts late.** The rules go in some seconds after Android has started, so as not to disturb Android's own.
-- It is off while the service is stopped, and after uninstalling.
+- It is off after uninstalling. There is no switch for it.
 - It sees only the head unit. The car's telematics unit has its own connection.
-- A root program that sends DNS queries itself, not through Android, is not stopped.
+- A root program that sends DNS queries itself to the modem's own DNS servers is not stopped. To any other server it is.
 
-If a Kia Connect feature fails, try *Let root programs use the modem*, then *Guard the built-in modem* off, to see which part
-it needs. The report counts what was refused.
+If a Kia Connect feature fails, uninstall the package to see whether it is the cause, and open an issue with the report,
+which counts what was refused.
+
+## App compatibility
+
+Android 4.4 still names the car's modem as the active connection, and apps that never use the modem then block themselves,
+such as Gen5W Web Browser and Gen5W YouTube App up to 1.0.3. *App compatibility (experimental)* on the package's page is
+for them. It is off by default. **Restart the head unit after changing it.**
+
+- Android starts each added app with one small class of this package in front (`app/src`). When the app asks what the
+  connection is, it hears "Ethernet, connected" while the cable is the default route, and Android's own answer otherwise.
+- It uses `wrap.<app>`, a system property of Android's own for starting an app through a tool. **No app and no part of Android
+  is changed**, a restart clears the properties, and with the switch off they do not come back.
+- The car's own software is never on the list, nor NEMESIS Manager, nor what already runs when the car has started.
+- Before it touches an app, it tries the same thing on its own, as that app. If that fails, it stays off and says so.
+- Apps on the list take longer to open, because Android does not start them from its prepared process.
+- It does not help apps that insist on Wi-Fi or on one interface (Jellyfin on GEN5W up to 1.0.1), or that only listen for
+  Android's announcements. The firewall is not affected: an app that is on the list still cannot use the modem.
+
+For developers, without any of this: the cable is `ethusb0`, the first default route in `/proc/net/route`.
 
 ## Known limits
 
-- **Some apps refuse the cable.** Android 4.4 still names the car's modem as the active connection, and apps that never
-  use the modem then block themselves: Gen5W Web Browser and Gen5W YouTube App up to 1.0.3, and Jellyfin on GEN5W up to
-  1.0.1 (which accepts only `wlan0`). They have to look at the default route, as NEMESIS Manager does: the cable is
-  `ethusb0`, first in `/proc/net/route`.
-- The head unit may say that the USB device or its media is not supported when the adapter is plugged in.
+- Do not run it together with another package that brings internet to the head unit by its own default route and DNS, such as
+  [YAWL USB Tether](https://github.com/alexkozler/Gen5W-YAWL-USB-Tether) (a phone's USB tethering) or YAWL AA Tunnel.
+- **Some apps say there is no internet**, although the cable works: see App compatibility.
+- The head unit may still say that the USB device or its media is not supported. The drivers now keep the adapter's arrival
+  from every other program, but only once they are loaded, some seconds into the start.
+- If another driver has the adapter, this package cannot use it. The page then says so.
+- Names that only your router knows do not resolve (see DNS above). Use the address of a server at home instead.
 - IPv4 only.
 
 ## Build
@@ -112,7 +139,7 @@ Needs Ubuntu 24.04 on x86-64: a PC, a VM or WSL2. Keep the folder on the Linux s
 
 ```sh
 sudo bash build/setup.sh    # once: compilers
-bash build.sh               # dist/gen5w-usb-ethernet-1.0.1-alpha.zip
+bash build.sh               # dist/gen5w-usb-ethernet-1.1.4-alpha.zip
 ```
 
 Or with Docker: `docker build -t usbeth . && docker run --rm -v "$PWD:/src" usbeth`. (The Docker way has not been run.)

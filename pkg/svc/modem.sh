@@ -7,9 +7,9 @@
 # With the cable in, the car's own software still goes by the modem, with the modem's DNS, as Kia set it up.
 #
 # DNS: Android 4.4 looks names up in one root process for everybody, so the firewall cannot tell who asked. Android
-# can give each user another "interface" for lookups, though. Without the cable, everybody else gets one that
-# leads nowhere.
-GUARD=NEM_GUARD PASS=NEM_GUARD_PASS KIA=NEM_KIA
+# can give each user another "interface" for lookups, though: the cable for everybody else, and without the cable one
+# that leads nowhere.
+GUARD=NEM_GUARD PASS=NEM_GUARD_PASS ASK=NEM_GUARD_DNS KIA=NEM_KIA
 MARK=0x4b1a
 SIM="rmnet ccmni pdp ppp wwan"  # what a modem's interface may be called
 NODNS=nemnone0 DEAD=192.0.2.1    # an address that exists nowhere
@@ -39,9 +39,7 @@ users() { # sets kia and others: user ranges that may and may not
                 if [ "$uid" -lt 10000 ]; then say "Cannot keep $name off the modem: it runs as the car's own user $uid"; fi ;;
         esac
     done < /data/system/packages.list
-    kia=$SYSTEM others="1013 2000$added" from= u=10000
-    [ "$root" = 1 ] || others="0 $others"
-    [ "$root" = 1 ] && kia="0 $kia"
+    kia=$SYSTEM others="0 1013 2000$added" from= u=10000
     while [ $u -le 10999 ]; do
         ok=0
         case $good in *" $u "*) case $bad in *" $u "*) ;; *) ok=1 ;; esac ;; esac
@@ -68,7 +66,7 @@ guard_off() {
             while $IPT -D OUTPUT -o $s+ -j $GUARD 2>/dev/null; do :; done
             while $IPT -D FORWARD -o $s+ -j $PASS 2>/dev/null; do :; done
         done
-        for c in $GUARD $PASS; do $IPT -F $c 2>/dev/null; $IPT -X $c 2>/dev/null; done
+        for c in $GUARD $PASS $ASK; do $IPT -F $c 2>/dev/null; $IPT -X $c 2>/dev/null; done
     done
     IPT=iptables
 }
@@ -77,7 +75,29 @@ guard_count() { # rules in the chain, and ways into it
         case $l in "-A $GUARD "*|"-A $PASS "*) n=$((n + 1)) ;; "-A OUTPUT "*"-j $GUARD"|"-A FORWARD "*"-j $PASS") j=$((j + 1)) ;; esac
     done; echo "$n $j"; }
 }
-guard_want() { set -- $kia; echo "$(($# + 7)) 10"; }
+lookups() { # where the modem's own DNS servers are. Android gives each a route of its own, like a few of Kia's hosts
+    {
+        for m in /sys/class/net/rmnet*; do
+            for k in dns1 dns2; do getprop "net.${m##*/}.$k"; done
+        done
+        ip route show | while read -r a _ _ _ i _; do case $i in rmnet*) echo "$a" ;; esac; done
+    } | {
+        l=" "
+        while read -r a; do
+            case $a in ""|0.0.0.0|*[!0-9.]*) continue ;; esac
+            case $l in *" $a "*) ;; *) l="$l$a " ;; esac
+        done
+        echo $l
+    }
+}
+asks_on() { # Android's lookups are root's: only to those, so that no other root program gets out
+    ipt -A $ASK -j REJECT # new rules go in front of it, and the old ones go after that: no moment without
+    n=1
+    for a in $asked; do ipt -I $ASK $n -d "$a" -j RETURN; n=$((n + 1)); done
+    while $IPT -D $ASK $((n + 1)) 2>/dev/null; do :; done
+}
+asks_ok() { set -- $asked; [ "$(iptables -S $ASK 2>/dev/null | grep -c '^-A')" = $(($# + 1)) ]; }
+guard_want() { set -- $kia; echo "$(($# + 9)) 10"; }
 guard_ok() {
     for IPT in iptables ip6tables; do
         if [ "$(guard_count)" != "$(guard_want)" ]; then IPT=iptables; return 1; fi
@@ -88,6 +108,8 @@ guard_on() {
     for IPT in iptables ip6tables; do
         $IPT -N $GUARD 2>/dev/null
         $IPT -N $PASS 2>/dev/null
+        $IPT -N $ASK 2>/dev/null
+        if [ $IPT = iptables ]; then asks_on; else ipt -F $ASK; ipt -A $ASK -j REJECT; fi
         # what passes through has no user here, and the kernel refuses rules that ask
         ipt -F $PASS
         ipt -A $PASS -j REJECT
@@ -97,7 +119,10 @@ guard_on() {
         else ipt -A $GUARD -d 2001:db8::1 -j REJECT; fi
         # RETURN and not ACCEPT: the car's own firewall still has its say
         for u in $kia; do ipt -A $GUARD -m owner --uid-owner "$u" -j RETURN; done
-        for p in udp tcp; do ipt -A $GUARD -p $p --dport 53 -m owner --uid-owner 0 -j RETURN; done
+        for p in udp tcp; do
+            ipt -A $GUARD -p $p --dport 53 -m owner --uid-owner 0 -j $ASK # refuses all but the modem's own servers
+            ipt -A $GUARD -p $p --dport 53 -m owner --uid-owner 0 -j RETURN
+        done
         ipt -A $GUARD -m owner --socket-exists -j REJECT
         ipt -A $GUARD -m state --state ESTABLISHED -j RETURN # the kernel's own closing packets have no user
         ipt -A $GUARD -j REJECT
@@ -119,7 +144,7 @@ servers() { # the modem's DNS servers
         a=$(getprop $k)
         case $a in
             ""|0.0.0.0|127.*|*[!0-9.]*) ;;
-            *) case " $found $dns $gw " in *" $a "*) ;; *) found="$found $a" ;; esac ;;
+            *) case " $found $DNS $gw $lan " in *" $a "*) ;; *) found="$found $a" ;; esac ;;
         esac
     done
     echo $found
@@ -152,8 +177,10 @@ names_on() {
     if [ -z "$applied" ]; then
         ndc resolver setifdns $NODNS "" $DEAD >/dev/null 2>&1
         names_set $NODNS $others
-    elif [ -n "$car" ] && [ -n "$nameservers" ]; then
-        names_set "${car#* }" $kia
+    else
+        # Android makes the modem the default for lookups again whenever the modem reconnects. A user's own choice stays.
+        names_set "$IF" $others
+        if [ -n "$car" ] && [ -n "$nameservers" ]; then names_set "${car#* }" $kia; fi
     fi
 }
 
@@ -199,7 +226,11 @@ guard_status() {
     nemesis setting set --quiet usb.ethernet modem "$1" >/dev/null 2>&1
 }
 guard() { # every turn of the service; it acts when the connection changed, and looks every 30 s
-    if [ "$guarded" != 1 ]; then guard_status "Not guarded (switched off)"; return; fi
+    a=$(lookups)
+    if [ "$a" != "$asked" ]; then # the modem connected again, with other servers
+        asked=$a
+        if [ -n "$guard_shown" ]; then asks_on; fi
+    fi
     if [ -z "$kia" ] && ! users; then
         # Android's package list is not there yet: the car's system users only, until it is
         kia=$SYSTEM others=
@@ -214,9 +245,9 @@ guard() { # every turn of the service; it acts when the connection changed, and 
         users || { kia=; return; }
         state=stale
     fi
-    if ! guard_ok; then
+    if ! guard_ok || ! asks_ok; then
         guard_on
-        if ! guard_ok; then
+        if ! guard_ok || ! asks_ok; then
             guard_off
             say "Refused: $refused"
             guard_status "NOT GUARDED: the firewall refused the rules"

@@ -15,6 +15,11 @@ manager() { # the interface NEMESIS Manager sees: first default of the lowest me
 answer() { $B ip route get 192.168.0.50 from 203.0.113.9 iif rmnet0 2>&1 | tee_grep "dev wlan0 "; }
 phone() { $B ip route get 203.0.113.9 from 192.168.0.50 iif wlan0 2>&1 | tee_grep "dev rmnet0 "; }
 
+if [ $S = modes ]; then
+    sh /modes.sh 0x0b95 0x1790 ax88179_178a
+    sh /modes.sh 0x0bda 0x8153 r8152
+    echo END; exit
+fi
 # ---- the car
 $b ifconfig lo 127.0.0.1 up
 mk() { $B ip link add dev "$1" type dummy 2>/dev/null || $b ip link add "$1" type dummy; $B ip link set dev $1 up; $B ip addr add $2 dev $1; }
@@ -68,6 +73,8 @@ modem_only_kia() {
 
 # ---- the real drivers, then the emulated adapter's
 sh $A/scripts/check.sh; ok "install check accepts this platform" [ $? = 0 ]
+# a network that lets no DNS through, whatever the machine under the emulator can reach
+if [ $S = main ]; then for a in 1.1.1.1 8.8.8.8 192.168.8.3; do $B ip rule add pref 5 to $a lookup 99; done; $B ip route add default dev lo table 99; fi
 sh $A/svc/ethernet.sh > /tmp/svc 2>&1 & svc=$!
 sleep 9
 for m in r8152 asix ax88179_178a; do ok "shipped driver $m.ko loads" [ -d /sys/module/$m ]; done
@@ -76,6 +83,7 @@ ok "waits without an adapter" wait_for "No adapter" 10
     ok "phones on the hotspot cannot use the modem" iptables -C FORWARD -o rmnet+ -j NEM_GUARD_PASS
     ok "same rules for IPv6" ip6tables -C OUTPUT -o rmnet+ -j NEM_GUARD; }
 insmod /cdc_ether.ko
+/bin/uev > /tmp/uev & 
 echo "HOST: plug"
 
 case $S in
@@ -91,7 +99,9 @@ esac
 ok "gets an address by DHCP" wait_for "Connected: " 60
 cat $A/run/status
 ok "adapter is ethusb0" [ -d /sys/class/net/ethusb0 ]
-no "adapter hidden from usbfs phone probing" $b dd if=$($b find /dev/bus/usb -type c | while read -r f; do echo $f; done | $b sort | $b tail -1) of=/dev/null bs=18 count=1
+usb=$(for v in /sys/bus/usb/devices/*/idVendor; do if [ "$(cat $v)" = 0525 ]; then v=${v%/*}; $b printf "/dev/bus/usb/%03d/%03d" $(cat $v/busnum) $(cat $v/devnum); fi; done)
+ok "the adapter's place in usbfs is $usb" [ -c "$usb" ]
+no "adapter hidden from usbfs phone probing" $b dd if=$usb of=/dev/null bs=18 count=1
 ok "internet goes out by the cable" via 203.0.113.5 ethusb0
 ok "a page loads over it (firewall set to drop)" get 203.0.113.5
 $b cat /tmp/out
@@ -104,6 +114,19 @@ ok "answers to a phone's own internet pass" answer
 ok "NEMESIS Manager sees the cable, not the modem" manager ethusb0
 main > /tmp/now; ok "car's own routes untouched" $b cmp /tmp/main.before /tmp/now
 ok "IPv6 is off on the cable only" [ "$(cat /proc/sys/net/ipv6/conf/ethusb0/disable_ipv6)$(cat /proc/sys/net/ipv6/conf/wlan0/disable_ipv6)" = 10 ]
+ok "the adapter's network is announced" $b grep -q "^add@.*/net/" /tmp/uev
+no "but not that a USB device was plugged in" $b grep "^add@.*/usb[0-9]*/[0-9.-]*$" /tmp/uev
+no "nor its interfaces" $b grep "^add@.*/usb[0-9]*/[0-9.-]*/[0-9:.-]*$" /tmp/uev
+last_dns() { for _ in $($b seq 1 50); do [ "$($b grep "setifdns ethusb0" /tmp/ndc | $b tail -1)" = "resolver setifdns ethusb0  $1" ] && return; sleep 1; done; $b grep "setifdns ethusb0" /tmp/ndc | $b tail -3; return 1; }
+if [ $S = main ]; then
+    ok "nobody answers: public DNS and the router's" last_dns "1.1.1.1 8.8.8.8 192.168.8.3"
+    ok "and the page says so" wait_for "no answer from the internet" 30
+    $B ip addr add 192.168.8.3/32 dev lo; /bin/dnsd 192.168.8.3 &
+    ok "a router that blocks public DNS: its own" last_dns "192.168.8.3"
+    $B ip addr add 1.1.1.1/32 dev lo; /bin/dnsd 1.1.1.1 &
+    ok "public DNS as soon as it answers, not the router's" last_dns "1.1.1.1 8.8.8.8"
+    for _ in 1 2 3; do $B ip rule del pref 5; done; $B ip route flush table 99
+fi
 ok "DNS handed to Android" $b grep -q "resolver setdefaultif ethusb0" /tmp/ndc
 ok "wireless.projection's firewall chain is still first" [ "$(iptables -S INPUT | $b sed -n 2p)" = "-A INPUT -j NEM_WPP" ]
 [ $S = overlap ] && { sh $A/bin/status.sh; $B ip rule show; $B ip route show table 77; echo END; exit; }
@@ -116,6 +139,8 @@ ok "cable: Kia's apps stay on the modem" by 10003 rmnet0
 ok "cable: Android's system user too" by 1000 rmnet0
 for u in 10050 10005 10004 0 1013; do ok "cable: user $u goes by the cable" by $u ethusb0; done
 ok "cable: Kia's lookups go to the modem's DNS" $b grep -q "rmnet0 10002 10003" /tmp/ndcmap
+ok "cable: added apps' lookups are tied to the cable" $b grep -q "ethusb0 10050 10050" /tmp/ndcmap
+ok "cable: NEMESIS Manager's too" $b grep -q "ethusb0 10005 10005" /tmp/ndcmap
 no "cable: no lookup is still sent nowhere" $b grep -q nemnone0 /tmp/ndcmap
 ok "cable: that server is reached by the modem" via 100.77.12.3 rmnet0
 sent() { # link, uid, address: a connection attempt leaves by this link
@@ -123,11 +148,30 @@ sent() { # link, uid, address: a connection attempt leaves by this link
 }
 ok "cable: CarPlay's user still reaches the phone on wlan0" sent wlan0 1000 192.168.0.50:7000
 ok "cable: Android's DNS process reaches the modem's server" sent rmnet0 0 100.77.12.3:53
+$b httpd -p 1.1.1.1:443 -h /tmp
+sh $A/bin/status.sh -v > /tmp/report 2>&1; $b grep -A6 "can it get out" /tmp/report
+ok "report: an added app gets out" $b grep -q "^com.added.app (10050): yes" /tmp/report
+iptables -I OUTPUT 1 -d 1.1.1.1 -m owner --uid-owner 10050 -j REJECT
+sh $A/bin/status.sh -v > /tmp/report 2>&1
+ok "report: a firewall that stops just that app shows" $b grep -q "^com.added.app (10050): NO" /tmp/report
+ok "report: and only that one" $b grep -q "^root (0): yes" /tmp/report
+iptables -D OUTPUT -d 1.1.1.1 -m owner --uid-owner 10050 -j REJECT
 sh $A/scripts/report.sh; cat /data/nemesis/logs/usb.ethernet/usb-ethernet.log
 echo "--- status"; sh $A/bin/status.sh
 
+$B ip link set dev ethusb0 down; $B ip link set dev ethusb0 name usb0; $B ip link set dev usb0 up
+ok "another driver has the adapter: the page says so" wait_for "Another driver has the adapter (usb0, cdc_ether)" 20
+m0=$(tx rmnet0); for _ in 1 2 3; do $b timeout 1 $b nslookup github.com 203.0.113.5 >/dev/null 2>&1; done
+ok "no cable: a root program's DNS question to a strange server does not leave by the modem" [ $(($(tx rmnet0) - m0)) -lt 60 ]
+m0=$(tx rmnet0); $b timeout 1 $b nslookup github.com 100.77.12.3 >/dev/null 2>&1
+ok "no cable: Android's to the modem's own server does" [ $(($(tx rmnet0) - m0)) -gt 40 ]
+$B ip link set dev usb0 down; $B ip link set dev usb0 name ethusb0; $B ip link set dev ethusb0 up
+ok "and back" wait_for "Connected: " 60
 echo "HOST: unplug"
 ok "notices the adapter is gone" wait_for "No adapter" 20
+no "unplugging is not announced either" $b grep "^remove@.*/usb[0-9]*/[0-9.-]*$" /tmp/uev
+echo "HOST: mouse"; sleep 4
+ok "any other USB device is announced as usual" $b grep -q "^add@.*/usb[0-9]*/[0-9.-]*$" /tmp/uev
 ok "internet back on the modem" via 203.0.113.5 rmnet0
 ok "NEMESIS Manager sees the modem again" manager rmnet0
 $B ip rule show > /tmp/now; ok "rules gone" $b cmp /tmp/rule.before /tmp/now
@@ -159,12 +203,46 @@ $B ip rule show > /tmp/now; ok "stopped: rules gone" $b cmp /tmp/rule.before /tm
 ok "stopped: DNS choices gone" [ ! -s /tmp/ndcmap ]
 ok "stopped: rp_filter as before" $b cmp /tmp/rp.before /proc/sys/net/ipv4/conf/rmnet0/rp_filter
 main > /tmp/now; ok "stopped: car's routes as before" $b cmp /tmp/main.before /tmp/now
-fw > /tmp/now; ok "stopped: firewall as before" $b cmp /tmp/fw.before /tmp/now
+fw | $b grep -v NEM_GUARD > /tmp/now; ok "stopped: firewall as before" $b cmp /tmp/fw.before /tmp/now
+ok "stopped: the modem is still guarded" silent 10050
+ok "stopped: Kia's apps still reach the internet" by 10003 rmnet0
 no "stopped: DHCP client gone" $b pgrep -f udhcpc
+ok "app compatibility is off by default" [ -z "$($b ls /tmp | $b grep '^prop')" ]
+
+# ---- app compatibility
+props() { for f in /tmp/prop.wrap.*; do [ -s "$f" ] && [ -n "$(cat "$f")" ] && echo "${f#/tmp/prop.wrap.}"; done; }
+set_for() { for _ in $($b seq 1 60); do [ -f $A/run/apps ] && break; sleep 1; done; cat $A/run/apps; echo "set for: $(props)"; [ "$(echo $(props))" = "$1" ]; }
+umask 077
+echo 1 > /tmp/toggle; chmod 644 /tmp/toggle
+/bin/as 10053 $b sleep 400 & helper=$!
+sh $A/svc/ethernet.sh > /tmp/svc 2>&1 & svc=$!
+ok "apps: only added ones that use the internet, do not run yet, and share no name with the car's" set_for "com.added.app com.added.long.name.of.an."
+ok "apps: the check ran as the app itself" $b grep -q "^uid 10050 class /data/gen5w.eth/app.jar args /system/bin gen5w.ethernet.Front check" /tmp/started.10050
+$b rm -f /tmp/started.10050
+start() { /bin/as 10050 $(cat /tmp/prop.wrap.com.added.app) /system/bin/app_process /system/bin --application "--nice-name=com.added.app" "$@"; cat /tmp/started.10050; }
+start com.android.internal.os.WrapperInit 41 19 android.app.ActivityThread > /dev/null
+ok "apps: Android's way to start one gets the class in front" $b grep -qx "uid 10050 class /data/gen5w.eth/app.jar args /system/bin --application --nice-name=com.added.app gen5w.ethernet.Front 41 19 android.app.ActivityThread" /tmp/started.10050
+start com.example.Other 1 > /dev/null
+ok "apps: anything else is started as it is" $b grep -qx "uid 10050 class  args /system/bin --application --nice-name=com.added.app com.example.Other 1" /tmp/started.10050
+ok "apps: and the connection is up as before" wait_for "Connected: " 60
+kill -15 $svc; sleep 3; kill $helper
+echo 0 > /tmp/toggle
+sh $A/svc/ethernet.sh > /tmp/svc 2>&1 & svc=$!
+sleep 9
+ok "apps: switched off, nothing is left" [ -z "$(props)" ]
+kill -15 $svc; sleep 3
+echo 1 > /tmp/toggle; echo > /tmp/check.fails; chmod 644 /tmp/check.fails; rm -f $A/run/apps
+sh $A/svc/ethernet.sh > /tmp/svc 2>&1 & svc=$!
+ok "apps: where the check fails, none is touched" set_for ""
+ok "apps: and the page says so" $b grep -q "^Off: does not work on this head unit" $A/run/apps
+kill -15 $svc; sleep 3
+rm -f /tmp/check.fails
 sh $A/svc/ethernet.sh > /tmp/svc 2>&1 & svc=$!
 ok "starts again" wait_for "Connected: " 60
+sh $A/scripts/report.sh; $b grep -A12 "app compatibility" /data/nemesis/logs/usb.ethernet/usb-ethernet.log | $b tail -14
 kill -15 $svc; sleep 1
 (cd $A && sh $A/scripts/remove.sh); ok "uninstall hook succeeds" [ $? = 0 ]
+ok "apps: uninstalled, no property and no file left" [ -z "$(props)$($b ls -d /data/gen5w.eth 2>/dev/null)" ]
 no "drivers unloaded" [ -d /sys/module/r8152 ]
 fw > /tmp/now; ok "uninstalled: firewall as before" $b cmp /tmp/fw.before /tmp/now
 $B ip rule show > /tmp/now; ok "uninstalled: rules gone" $b cmp /tmp/rule.before /tmp/now

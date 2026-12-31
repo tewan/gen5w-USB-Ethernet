@@ -51,5 +51,6 @@ rm -rf "$mod"
 python3 "$here/patch_drivers.py" "$linux" "$realtek" "$mod"
 mk M="$mod" modules
 for m in r8152 asix ax88179_178a; do
+    ${CROSS}nm "$mod/$m.ko" | grep -q ' U bus_register_notifier' || { echo "$m.ko lacks the Gen5W changes"; exit 1; }
     ${CROSS}strip --strip-debug -o "$out/$m.ko" "$mod/$m.ko"
 done

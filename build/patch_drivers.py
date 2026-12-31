@@ -31,6 +31,7 @@ s = sub(s, "\tSET_NETDEV_DEV(netdev, &intf->dev);\n\ttp = netdev_priv(netdev);",
 s = sub(s, "out:\n\tfree_netdev(netdev);\n\treturn ret;", "out:\n\tgen5w_hide(intf, false);\n\tfree_netdev(netdev);\n\treturn ret;")
 s = sub(s, "\t\t\ttp->rtl_ops.unload(tp);\n\t\tfree_netdev(netdev);\n",
         "\t\t\ttp->rtl_ops.unload(tp);\n\t\tfree_netdev(netdev);\n\t\tgen5w_hide(intf, false);\n")
+s = sub(s, "module_usb_driver(rtl8152_driver);", "GEN5W_USB_DRIVER(rtl8152_driver);") # the one for kernels before 5.7
 # Realtek's factory tool interface: raw register and eFuse writes, with no use in a car.
 a = s.index("static int rtltool_ioctl(")
 b = s.index("static int rtl8152_ioctl(")
@@ -55,6 +56,8 @@ for name in ("asix_devices.c", "ax88172a.c", "ax88179_178a.c"):
     if "usbnet_probe" in s:
         s = sub(s, "usbnet_probe,", "gen5w_probe,")
         s = sub(s, "usbnet_disconnect,", "gen5w_disconnect,")
+    if "module_usb_driver" in s:
+        s = sub(s, "module_usb_driver(", "GEN5W_USB_DRIVER(")
     (out / name).write_text(s)
 
 # CDC devices are left alone on purpose: a generic driver could take over the car's own modem.

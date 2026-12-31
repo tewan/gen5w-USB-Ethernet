@@ -8,4 +8,5 @@ L
 printf 'Package: *\nPin: release n=xenial\nPin-Priority: 100\n' > /etc/apt/preferences.d/xenial
 apt-get update
 apt-get install -y --no-install-recommends git ca-certificates make gcc libc6-dev bc kmod python3 bzip2 \
-    gcc-4.9-arm-linux-gnueabi gcc-arm-linux-gnueabi libc6-dev-armel-cross
+    gcc-4.9-arm-linux-gnueabi gcc-arm-linux-gnueabi libc6-dev-armel-cross \
+    openjdk-21-jdk-headless dalvik-exchange

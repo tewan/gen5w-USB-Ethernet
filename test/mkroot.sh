@@ -15,13 +15,13 @@ cp "$(find "$t" -name 'ld-linux-armhf.so.3' -type f | head -1)" "$r/lib/ld-linux
 ln -s arm-linux-gnueabihf "$r/usr/lib/x" 2>/dev/null || true
 cp "$(find "$t" -name xtables-legacy-multi -type f)" "$r/bin/iptables"
 cp "$r/bin/iptables" "$r/bin/ip6tables"
-cp "$(dirname "$debs")/as" "$r/bin/as"
+cp "$(dirname "$debs")/as" "$(dirname "$debs")/uev" "$(dirname "$debs")/dnsd" "$r/bin/"
 # toolbox: no head, tail, cut, tr, sed, awk, printf
-for c in cat grep date mv rm mkdir ls chmod kill sleep insmod rmmod; do ln -s /bin/busybox "$r/system/bin/$c"; done
+for c in cat grep date mv rm rmdir mkdir ls chmod kill sleep insmod rmmod; do ln -s /bin/busybox "$r/system/bin/$c"; done
 stub() { cat > "$r/system/bin/$1"; chmod 755 "$r/system/bin/$1"; }
 stub getprop <<'S'
 #!/system/bin/sh
-case $1 in ro.board.platform) echo tcc803x ;; sys.boot_completed) echo 1 ;; net.rmnet0.dns1) echo 100.77.12.3 ;; esac
+case $1 in wrap.*) if [ -f "/tmp/prop.$1" ]; then cat "/tmp/prop.$1"; fi ;; ro.board.platform) echo tcc803x ;; sys.boot_completed) echo 1 ;; net.rmnet0.dns1) echo 100.77.12.3 ;; esac
 S
 stub log <<'S'
 #!/system/bin/sh
@@ -47,7 +47,7 @@ ok
 S
 stub nemesis <<'S'
 #!/system/bin/sh
-case $2.$4 in get.guard) echo 1 ;; get.root) echo 0 ;; set.*) echo "$6" >> /tmp/status ;; esac
+case $2.$4 in get.apps) cat /tmp/toggle 2>/dev/null || echo 0 ;; set.*) echo "$6" >> /tmp/status ;; esac
 S
 stub iptables <<'S'
 #!/system/bin/sh
@@ -61,10 +61,16 @@ stub pm <<'S'
 #!/system/bin/sh
 if [ "$3" = -3 ]; then echo package:com.added.app; echo package:com.added.system; exit; fi
 for p in android com.hkmc.telematics com.hkmc.app com.android.providers.downloads com.nemesis.manager; do echo "package:$p"; done
+echo package:com.hkmc.telematics.serviceapps
 S
 mkdir -p "$r/data/system" "$r/data/user/0"
 cat > "$r/data/system/packages.list" <<'S'
-com.added.app 10050 0 /data/data/com.added.app default
+com.added.app 10050 0 /data/data/com.added.app default 3003,1028
+com.added.offline 10052 0 /data/data/o default none
+com.added.running 10053 0 /data/data/r default 3003
+com.hkmc.telematics.serviceplus 10054 0 /data/data/s default 3003
+com.hkmc.telematics.serviceapps 10007 0 /data/data/t platform 3003
+com.added.long.name.of.an.application 10055 0 /data/data/x default 3003
 org.jellyfin.gen5w.debug 10051 0 /data/data/j default
 com.nemesis.manager 10005 0 /data/data/com.nemesis.manager default
 android 1000 0 /data/system platform
@@ -73,13 +79,26 @@ com.android.providers.downloads 10004 0 /data/data/d media
 com.hkmc.telematics 10002 0 /data/data/com.hkmc.telematics platform
 com.added.system 1000 0 /data/data/com.added.system platform
 S
+stub setprop <<'S'
+#!/system/bin/sh
+echo "$2" > "/tmp/prop.$1"
+S
+# says who it is and what it got. As an app it must be able to read the class
+stub app_process <<'S'
+#!/system/bin/sh
+echo "uid $(/bin/busybox id -u) class $CLASSPATH args $*" >> /tmp/started.$(/bin/busybox id -u)
+case "$*" in *" check")
+    cat "$CLASSPATH" > /dev/null || exit 1
+    if [ -f /tmp/check.fails ]; then echo "java.lang.NoSuchFieldException"; exit 1; fi; echo ok ;;
+esac
+S
 stub dumpsys <<'S'
 #!/system/bin/sh
 exit 0
 S
 cp -r "$pkg" "$r/data/nemesis/apps/usb.ethernet"
 find "$r/data/nemesis/apps" -type f -exec chmod 644 {} +   # an unzip may drop the modes
-mkdir "$r/bin/rig"; cp "$pkg/bin/busybox" "$r/bin/rig/busybox"; chmod 755 "$r/bin/rig/busybox"; cp "$ko" "$r/cdc_ether.ko"
+mkdir "$r/bin/rig"; cp "$pkg/bin/busybox" "$r/bin/rig/busybox"; chmod 755 "$r/bin/rig/busybox"; cp "$ko" "$r/cdc_ether.ko"; mkdir "$r/drivers"; cp "$(dirname "$debs")"/drivers/*.ko "$r/drivers/"
 cat > "$r/init" <<'S'
 #!/bin/busybox sh
 /bin/busybox mount -t proc p /proc; /bin/busybox mount -t sysfs s /sys; /bin/busybox mount -t devtmpfs d /dev
@@ -87,5 +106,5 @@ cat > "$r/init" <<'S'
 /bin/busybox sleep 1
 /bin/busybox poweroff -f
 S
-chmod 755 "$r/init"
+chmod 755 "$r/init"; chmod 1777 "$r/tmp"
 rm -rf "$t"

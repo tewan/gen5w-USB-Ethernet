@@ -11,10 +11,11 @@ if [ ! -f "$w/zImage" ]; then
     rm -rf "$k"; cp -r "$work/linux" "$k"; rm -rf "$k/include/mach"
     mk mrproper
     # the car's configuration, on an emulated board
-    grep -vE 'CONFIG_(ARCH_TCC|TCC_|MACH_TCC|CROSS_COMPILE|ARCH_MULTIPLATFORM|CMDLINE|DEBUG_INFO|DEBUG_LL|EARLY_PRINTK|PCI|VIRTIO|NETFILTER_XT_MATCH_OWNER|USB_OHCI|DEBUG_ICEDCC|DEBUG_UART)' \
+    grep -vE 'CONFIG_(ARCH_TCC|TCC_|MACH_TCC|CROSS_COMPILE|ARCH_MULTIPLATFORM|CMDLINE|DEBUG_INFO|DEBUG_LL|EARLY_PRINTK|PCI|VIRTIO|NETFILTER_XT_MATCH_OWNER|USB_OHCI|DEBUG_ICEDCC|DEBUG_UART|USB_NET_CDC_NCM|USB_DUMMY_HCD|USB_CONFIGFS)' \
         "$root/build/config_tcc803x.txt" > "$k/.config"
     for o in ARCH_MULTIPLATFORM ARCH_MULTI_V7 ARCH_VIRT PCI PCI_HOST_GENERIC USB_OHCI_HCD USB_OHCI_HCD_PCI SERIAL_AMBA_PL011 \
-        SERIAL_AMBA_PL011_CONSOLE VIRTIO VIRTIO_PCI VIRTIO_NET NETFILTER_XT_MATCH_OWNER DEVTMPFS DUMMY BLK_DEV_INITRD RD_GZIP; do echo "CONFIG_$o=y"; done >> "$k/.config"
+        SERIAL_AMBA_PL011_CONSOLE VIRTIO VIRTIO_PCI VIRTIO_NET NETFILTER_XT_MATCH_OWNER DEVTMPFS DUMMY BLK_DEV_INITRD RD_GZIP \
+        USB_NET_CDC_NCM USB_DUMMY_HCD USB_CONFIGFS USB_CONFIGFS_NCM USB_CONFIGFS_F_LB_SS; do echo "CONFIG_$o=y"; done >> "$k/.config"
     echo '# CONFIG_DEBUG_LL is not set' >> "$k/.config"
     yes "" 2>/dev/null | mk oldconfig >/dev/null 2>&1 || true
     # old section flags that a current assembler refuses
@@ -30,19 +31,61 @@ s = open(sys.argv[1]).read()
 for old, new in (("FLAG_ETHER | ", ""), ("static const struct driver_info\tcdc_info", "GEN5W_BIND(usbnet_cdc_bind)\nstatic const struct driver_info\tcdc_info"),
                  (".bind =\t\tusbnet_cdc_bind", ".bind =\t\tusbnet_cdc_bind_named"),
                  ("#include <linux/usb/usbnet.h>", '#include <linux/usb/usbnet.h>\n#include "gen5w.h"'),
-                 ("usbnet_probe,", "gen5w_probe,"), ("usbnet_disconnect,", "gen5w_disconnect,")):
+                 ("usbnet_probe,", "gen5w_probe,"), ("module_usb_driver(", "GEN5W_USB_DRIVER("),
+                 # by its ID, as the shipped drivers know their adapters, and not only by its class
+                 ("products[] = {", "products[] = {\n{ USB_DEVICE_AND_INTERFACE_INFO(0x0525, 0xa4a2, USB_CLASS_COMM, USB_CDC_SUBCLASS_ETHERNET, USB_CDC_PROTO_NONE),\n\t.driver_info = (unsigned long)&cdc_info },"), ("usbnet_disconnect,", "gen5w_disconnect,")):
     assert old in s, old
     s = s.replace(old, new, 1)
 open(sys.argv[1], "w").write(s)
 P
 echo 'obj-m := cdc_ether.o' > "$m/Makefile"
 mk M="$m" modules 2>&1 | grep -v 'Symbol version' || true
+# The shipped drivers' source for this kernel: its struct device is not laid out like the car's (no PINCTRL, no PM domains)
+d=$w/drivers; rm -rf "$d"; cp -r "$work/out/tcc803x/src" "$d"; find "$d" -name '*.o' -delete -o -name '*.ko' -delete -o -name '*.mod.c' -delete
+mk M="$d" modules 2>&1 | grep -v 'Symbol version' || true
 cat > "$m/as.c" <<'C'
 #include <stdlib.h>
 #include <unistd.h>
 int main(int c, char **v) { return c < 3 || setgid(atoi(v[1])) || setuid(atoi(v[1])) || execv(v[2], v + 2); }
 C
 ${CROSS}gcc -static -o "$w/as" "$m/as.c"
+cat > "$m/uev.c" <<'C'
+#include <linux/netlink.h>
+#include <stdio.h>
+#include <sys/socket.h>
+#include <unistd.h>
+int main(void) /* prints what the kernel announces, as Android's daemons hear it */
+{
+    struct sockaddr_nl a = { .nl_family = AF_NETLINK, .nl_groups = 1 };
+    char b[8192];
+    int s = socket(AF_NETLINK, SOCK_RAW, NETLINK_KOBJECT_UEVENT), n;
+    if (s < 0 || bind(s, (void *)&a, sizeof a)) return 1;
+    while ((n = recv(s, b, sizeof b - 1, 0)) > 0) { b[n] = 0; puts(b); fflush(stdout); }
+    return 1;
+}
+C
+${CROSS}gcc -static -o "$w/uev" "$m/uev.c"
+cat > "$m/dnsd.c" <<'C'
+#include <arpa/inet.h>
+#include <string.h>
+int main(int c, char **v) /* answers every question on the given address with 203.0.113.9 */
+{
+    struct sockaddr_in a = { .sin_family = AF_INET, .sin_port = htons(53) }, f;
+    static const unsigned char r[] = { 0xc0, 12, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 203, 0, 113, 9 };
+    unsigned char b[1500];
+    int s = socket(AF_INET, SOCK_DGRAM, 0), n;
+    if (c != 2 || !inet_aton(v[1], &a.sin_addr) || bind(s, (void *)&a, sizeof a)) return 1;
+    for (;;) {
+        socklen_t l = sizeof f;
+        n = recvfrom(s, b, sizeof b - sizeof r, 0, (void *)&f, &l);
+        if (n < 12) continue;
+        b[2] |= 0x80; b[3] = 0x80; b[7] = 1;
+        memcpy(b + n, r, sizeof r);
+        sendto(s, b, n + sizeof r, 0, (void *)&f, l);
+    }
+}
+C
+${CROSS}gcc -static -o "$w/dnsd" "$m/dnsd.c"
 base=http://ports.ubuntu.com/ubuntu-ports
 for c in main universe; do curl -sfL "$base/dists/noble/$c/binary-armhf/Packages.gz" | gzip -d; done > "$w/Packages"
 for p in iptables libxtables12 libip4tc2 libip6tc2 libc6 busybox-static mksh libmnl0 libnftnl11 libnetfilter-conntrack3 libnfnetlink0 libgcc-s1; do
