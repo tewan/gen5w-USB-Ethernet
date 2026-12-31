@@ -96,6 +96,9 @@ should say `Only the car's own software may use it`. Leave NEMESIS's "Use built-
 | Added apps, NEMESIS Manager, root scripts, media players, Android's downloads | cable | refused |
 | Phones on the car's hotspot | refused | refused |
 
+**This is a safeguard, not a guarantee.** The modem should not be used by anything else, but unexpected bugs or quirks that
+nobody has found yet may still allow it.
+
 What it cannot do:
 
 - **Changes inside Kia's own apps count as Kia's.** A package that patches a factory app, or an added app that runs as
@@ -130,6 +133,7 @@ For developers, without any of this: the cable is `ethusb0`, the first default r
 
 - Do not run it together with another package that brings internet to the head unit by its own default route and DNS, such as
   [YAWL USB Tether](https://github.com/alexkozler/Gen5W-YAWL-USB-Tether) (a phone's USB tethering) or YAWL AA Tunnel.
+  Running alongside YAWL will be looked into.
 - **Some apps say there is no internet**, although the cable works: see App compatibility.
 - The head unit may still say that the USB device or its media is not supported. The drivers now keep the adapter's arrival
   from every other program, but only once they are loaded, some seconds into the start.
