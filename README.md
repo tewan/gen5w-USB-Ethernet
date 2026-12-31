@@ -9,7 +9,7 @@ For kernel `3.18.24-tcc` on `tcc803x` (EV6, Ioniq 5) and `tcc897x`.
 
 **Status: early, but working in one car**: a 2022 Kia EV6 (`tcc803x`) with an ASIX AX88179 adapter (`0b95:1790`). There,
 1.1.4-alpha connects, the NEMESIS store works over the cable, and with *App compatibility* on so do Gen5W YouTube App and
-Gen5W Web Browser. Jellyfin on GEN5W does not. Realtek adapters and `tcc897x` units have only been tested in an emulator or
+Gen5W Web Browser. Wireless CarPlay and Kia Connect keep working. Jellyfin on GEN5W does not work. Realtek adapters and `tcc897x` units have only been tested in an emulator or
 not at all.
 
 > [!WARNING]
@@ -57,6 +57,10 @@ Makers change chips between revisions, so check the USB ID on a PC. The other en
 5. Pull the adapter: within a few seconds the car is back on its own connection.
 
 If a step fails, press **Report** on the package's page and open an issue with the log (Manager, Logs, `usb-ethernet`).
+
+**Issues are public, so read the log before you post it.** The package does not look up your VIN or
+location, but the log does list your installed packages, your network and mobile addresses, the servers the car talks to, firewall rules, and some
+lines of Android's own log. Remove what you do not want to share, and do not post the whole NEMESIS logs folder.
 Read it first: it holds network addresses and names of apps.
 
 | *Connection* says | Meaning |
@@ -166,5 +170,7 @@ version, pass on its source too.
 - Kernel configurations, build method and the USB hiding technique:
   [HKG_Gen5W_Native_USB_WiFi](https://github.com/pratyaksh123/HKG_Gen5W_Native_USB_WiFi), built on
   [GRT47's HKG USB Wi-Fi](https://github.com/GRT47/HKG_5W_USB_Wlan)
+- Tying each app's DNS to the cable, so that a modem reconnect does not change it: an idea from
+  [YAWL USB Tether](https://github.com/alexkozler/Gen5W-YAWL-USB-Tether) by Alex Kozler. None of its code is used.
 - Drivers: Linux 3.18.24 and Realtek r8152 2.22.1. DHCP client: BusyBox 1.36.1. `build.sh` fetches their exact sources,
   and each release has copies of them attached.

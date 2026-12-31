@@ -1,6 +1,9 @@
 name: Problem
 description: Something does not work
 body:
+  - type: markdown
+    attributes:
+      value: "**Issues are public.** The log lists your installed packages, network and mobile addresses, the servers the car talks to and lines of Android's log. Read it and remove what you do not want to share. Please do not attach the whole NEMESIS logs folder."
   - type: input
     id: car
     attributes: {label: Car, placeholder: "Kia EV6 2022, US"}
@@ -21,5 +24,5 @@ body:
     id: log
     attributes:
       label: Log
-      description: Press Report on the package's page, then copy the log from Manager, Logs, usb-ethernet. Remove anything private first.
+      description: Press Report on the package's page, then copy the log from Manager, Logs, usb-ethernet.
       render: text
