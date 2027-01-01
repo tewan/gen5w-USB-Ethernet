@@ -179,6 +179,14 @@ ok "NEMESIS Manager sees the modem again" manager rmnet0
 $B ip rule show > /tmp/now; ok "rules gone" $b cmp /tmp/rule.before /tmp/now
 ok "DNS back on the modem" [ "$($b grep setdefaultif /tmp/ndc | $b tail -1)" = "resolver setdefaultif rmnet0" ]
 modem_only_kia "unplugged"
+$b ip link add wlan1 type dummy; $B ip link set dev wlan1 up; $B ip addr add 10.9.9.2/24 dev wlan1
+$B ip route prepend default via 10.9.9.1 dev wlan1
+sleep 10
+no "the car's own Wi-Fi: lookups are left to it" $b grep -q nemnone0 /tmp/ndcmap
+ok "the car's own Wi-Fi: an added app sends nothing by the modem" silent 10050
+ok "the car's own Wi-Fi: the guard says it is complete" $b grep -qx "Only the car's own software may use it" $A/run/modem
+$B ip link del wlan1; sleep 10
+ok "Wi-Fi gone: added apps' lookups lead nowhere again" $b grep -q "nemnone0 10050 10050" /tmp/ndcmap
 echo "HOST: plug"
 ok "reconnects when plugged in again" wait_for "Connected: " 60
 ok "page loads again" get 203.0.113.5
@@ -208,7 +216,8 @@ main > /tmp/now; ok "stopped: car's routes as before" $b cmp /tmp/main.before /t
 fw | $b grep -v NEM_GUARD > /tmp/now; ok "stopped: firewall as before" $b cmp /tmp/fw.before /tmp/now
 ok "stopped: the modem is still guarded" silent 10050
 ok "stopped: Kia's apps still reach the internet" by 10003 rmnet0
-no "stopped: DHCP client gone" $b pgrep -f udhcpc
+running() { for p in /proc/[0-9]*/cmdline; do case $($b tr "\000" " " < $p 2>/dev/null) in *busybox*tr*) ;; *$1*) echo $p; return 0 ;; esac; done; return 1; }
+no "stopped: DHCP client gone" running udhcpc
 ok "app compatibility is off by default" [ -z "$($b ls /tmp | $b grep '^prop')" ]
 
 # ---- app compatibility

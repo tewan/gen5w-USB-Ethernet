@@ -2,7 +2,7 @@
 
 # gen5w-USB-Ethernet
 
-**1.3.0-alpha, a test version** (branch `yawl-coexistence`; the release is 1.1.4-alpha), a [NEMESIS](https://github.com/xwtk/hmg_nemesis) package
+**1.3.1-alpha, a test version** (branch `yawl-coexistence`; the release is 1.1.4-alpha), a [NEMESIS](https://github.com/xwtk/hmg_nemesis) package
 
 Wired internet for the head unit through a USB Ethernet adapter, by DHCP, next to wireless CarPlay.
 For kernel `3.18.24-tcc` on `tcc803x` (EV6, Ioniq 5) and `tcc897x`.
@@ -40,7 +40,7 @@ Makers change chips between revisions, so check the USB ID on a PC. The other en
 
 ## Install
 
-1. Unzip `gen5w-usb-ethernet-1.3.0-alpha.zip` to the root of a FAT32 stick: `NEMESIS.data` and `packages/`.
+1. Unzip `gen5w-usb-ethernet-1.3.1-alpha.zip` to the root of a FAT32 stick: `NEMESIS.data` and `packages/`.
 2. Parked, plug it into the USB data port and install through NEMESIS. Take the stick out.
 3. Plug in the adapter with the router on, and restart the head unit.
 4. After an update from 1.0-alpha, restart once more: it can leave DNS choices behind that only a restart clears.
@@ -107,6 +107,9 @@ What it cannot do:
 - It is off after uninstalling. There is no switch for it.
 - It sees only the head unit. The car's telematics unit has its own connection.
 - A root program that sends DNS queries itself to the modem's own DNS servers is not stopped. To any other server it is.
+
+Without the cable, names that added apps look up lead nowhere, because Android would ask by the modem. When the car is on a Wi-Fi
+network and uses that for the internet, lookups are left to Android and work as usual.
 
 If a Kia Connect feature fails, uninstall the package to see whether it is the cause, and open an issue with the report,
 which counts what was refused.
@@ -175,7 +178,7 @@ Needs Ubuntu 24.04 on x86-64: a PC, a VM or WSL2. Keep the folder on the Linux s
 
 ```sh
 sudo bash build/setup.sh    # once: compilers
-bash build.sh               # dist/gen5w-usb-ethernet-1.3.0-alpha.zip
+bash build.sh               # dist/gen5w-usb-ethernet-1.3.1-alpha.zip
 ```
 
 Or with Docker: `docker build -t usbeth . && docker run --rm -v "$PWD:/src" usbeth`. (The Docker way has not been run.)

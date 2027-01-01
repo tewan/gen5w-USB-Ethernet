@@ -22,6 +22,16 @@ calm() { # nobody rewrites routes or rules for 70 s
 }
 echo > /tmp/hotspot; echo; echo "HOST: online"   # after an empty line: the kernel may have left one unfinished
 
+# YAWL is there first after a restart, and this package has notes from before it
+mkdir -p $A/run; echo "another" > $A/run/boot; echo "nemnone0 0 0" > $A/run/names; echo "ethusb0" > $A/run/up
+yawl; sleep 3; phone_in
+ok "restart: YAWL connects first" theirs "IPv4 active" 90
+ours; sleep 15
+ok "restart: its lookup entry is not touched" $b grep -qx "usbtether0 0 19999" /tmp/ndcmap
+ok "restart: internet by it" by_phone
+phone_out; kill -15 $ysvc; sleep 8; kill -15 $svc; sleep 6
+ok "restart: nothing left of either" [ ! -s /tmp/ndcmap ]
+
 ours; sleep 12
 ok "alone: added apps' lookups lead nowhere" $b grep -q "nemnone0 10050 10050" /tmp/ndcmap
 yawl; sleep 3; : > /tmp/uev

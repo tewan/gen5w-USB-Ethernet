@@ -326,7 +326,15 @@ keep() {
     fi
 }
 
+new_boot() { # what an earlier start of the head unit noted here went with it: nothing of that is to be taken back
+    read -r boot < /proc/sys/kernel/random/boot_id || return
+    [ "$(cat "$RUN/boot" 2>/dev/null)" = "$boot" ] && return
+    rm -f "$RUN"/names* "$RUN/up" "$RUN/rp" "$RUN/dhcp.pid" "$LEASE"
+    echo "$boot" > "$RUN/boot"
+}
+
 mkdir -p "$RUN"
+new_boot
 chmod 755 "$BB" "$D/bin/look" "$D/scripts/lease.sh"
 if [ "$1" = down ]; then down "$2"; rm -f "$RUN/status" "$RUN/modem"; exit 0; fi
 
@@ -342,7 +350,7 @@ while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2 & wait $!; done
 sleep 5 & wait $!
 down keep # what a killed service left, but not the guard: that only gets replaced
 shown= last= applied= lease= watch=0 seen=0 slow=0 dns= picked=0 note= turns=0
-aside= proven= bad=0 phone=0 again=0 asks=0
+aside= proven= bad=0 phone=0 again=0 asks=0 way=
 helped=$(nemesis setting get usb.ethernet apps)
 [ "$helped" = 1 ] || apps_off
 kia= others= apps_for=none state=start look=0 names= asked= guard_shown= car= nameservers=

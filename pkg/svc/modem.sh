@@ -8,7 +8,7 @@
 #
 # DNS: Android 4.4 looks names up in one root process for everybody, so the firewall cannot tell who asked. Android
 # can give each user another "interface" for lookups, though: the cable for everybody else, and without the cable one
-# that leads nowhere.
+# that leads nowhere. But only while lookups would go by the modem: on the car's own Wi-Fi they are left as they are.
 GUARD=NEM_GUARD PASS=NEM_GUARD_PASS ASK=NEM_GUARD_DNS KIA=NEM_KIA
 MARK=0x4b1a
 SIM="rmnet ccmni pdp ppp wwan"  # what a modem's interface may be called
@@ -150,15 +150,17 @@ servers() { # the modem's DNS servers
     echo $found
 }
 names_off() { # exactly what was set, because Android keeps a list
-    [ -f "$RUN/names" ] || return
+    # Only ever once, and not from before a restart (new_boot): Android takes out the first entry that has either end in
+    # common, so a second "0 0" would take YAWL's 0-19999
+    mv "$RUN/names" "$RUN/names.$$" 2>/dev/null || return
     while read -r i l h; do
         # 4.4.2 wants the range alone, later 4.4 the interface too
         case $(ndc resolver clearifaceforuidrange "$l" "$h" 2>&1) in
             *200*) ;;
             *) ndc resolver clearifaceforuidrange "$i" "$l" "$h" >/dev/null 2>&1 ;;
         esac
-    done < "$RUN/names"
-    rm -f "$RUN/names"
+    done < "$RUN/names.$$"
+    rm -f "$RUN/names.$$"
 }
 names_set() { # interface, users or ranges of them
     i=$1; shift
@@ -172,10 +174,22 @@ names_set() { # interface, users or ranges of them
         esac
     done
 }
+elsewhere() { # the interface of the car's own default route, if that is not the modem
+    d=$(car_default)
+    d=${d#* }
+    for s in $SIM; do case $d in $s*) return ;; esac; done
+    echo "$d"
+}
 names_on() {
     names_off
     names=ok
     if [ "$phone" = 2 ]; then return; fi # svc/yawl.sh: everybody asks by the phone, or by the cable if that goes first
+    if [ -z "$applied" ] && [ -n "$(elsewhere)" ]; then
+        # Android asks there as well, unless it still has the modem's servers
+        a=$(getprop net.dns1)
+        case " $asked " in *" ${a:-none} "*) names=free ;; esac
+        return
+    fi
     if [ "$phone" = 1 ] && [ -z "$applied" ]; then names=free; return; fi
     if [ -z "$applied" ]; then
         ndc resolver setifdns $NODNS "" $DEAD >/dev/null 2>&1
@@ -244,6 +258,9 @@ guard() { # every turn of the service; it acts when the connection changed, and 
     p=$(phone_now)
     # twice more a little later: YAWL gives its entry back a moment after its phone has gone
     if [ "$p" != "$phone" ]; then phone=$p again=3 told= asks=3; fi
+    w=
+    if [ -z "$applied" ]; then w=$(elsewhere); fi
+    if [ "$w" != "$way" ]; then way=$w again=3 told=; fi
     look=$((look + 1))
     if [ $again = 0 ] && [ "$state" = "$applied" ] && [ -n "$look" ] && [ $look -lt 10 ]; then return; fi
     look=0

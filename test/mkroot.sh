@@ -40,7 +40,8 @@ case $2 in
         echo "$3 $4 $5" >> $m ;;
     clearifaceforuidrange)
         [ $# = 4 ] || { echo "500 0 Wrong number of arguments"; exit 0; }
-        f=; while read -r i l h; do if [ "$l $h" = "$3 $4" ]; then f=1; else echo "$i $l $h"; fi; done < $m > $m.new
+        # as Android does it: the first that has either end in common
+        f=; while read -r i l h; do if [ -z "$f" ] && { [ $l = $3 ] || [ $h = $4 ]; }; then f=1; else echo "$i $l $h"; fi; done < $m > $m.new
         mv $m.new $m; [ -n "$f" ] || bad ;;
 esac
 ok
