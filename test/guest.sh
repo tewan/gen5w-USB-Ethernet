@@ -23,6 +23,7 @@ fi
 # ---- the car
 $b ifconfig lo 127.0.0.1 up
 mk() { $B ip link add dev "$1" type dummy 2>/dev/null || $b ip link add "$1" type dummy; $B ip link set dev $1 up; $B ip addr add $2 dev $1; }
+for p in /sys/class/net/eth*; do if [ "$(cat $p/address)" = 02:00:00:00:00:50 ]; then $B ip link set dev ${p##*/} name wlan0; fi; done
 for p in /sys/class/net/eth*; do $B ip link set dev ${p##*/} name rmnet0; done   # a second link that works: the modem
 mk wlan0 192.168.0.1/24          # the CarPlay hotspot
 mk eth0 192.168.0.123/24         # the car's own wired interface
@@ -71,7 +72,7 @@ modem_only_kia() {
     ok "$1: the guard says it is complete" $b grep -qx "Only the car's own software may use it" $A/run/modem
 }
 
-if [ $S = yawl ]; then . /yawl.sh; echo END; exit; fi
+if [ $S = yawl ] || [ $S = tunnel ]; then . /$S.sh; echo END; exit; fi
 # ---- the real drivers, then the emulated adapter's
 sh $A/scripts/check.sh; ok "install check accepts this platform" [ $? = 0 ]
 # a network that lets no DNS through, whatever the machine under the emulator can reach

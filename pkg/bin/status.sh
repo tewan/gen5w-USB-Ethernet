@@ -63,6 +63,11 @@ if [ "$1" = -v ]; then
         for t in 200 201 202; do echo "table $t"; "$D/bin/busybox" ip route show table $t; done
         "$B" tail -n 30 /data/nemesis/logs/yawl.usb.tether/tether.log
     fi
+    echo "--- YAWL AA Tunnel"; if [ -d /data/nemesis/apps/yawl.aa.tunnel ]; then
+        grep '^package-version' /data/nemesis/apps/yawl.aa.tunnel/NEMESIS.data
+        for t in 197 198; do echo "table $t"; "$D/bin/busybox" ip route show table $t; done
+        "$B" tail -n 40 /data/nemesis/logs/yawl.aa.tunnel/internet.log
+    fi
     echo "--- tables 60 and 61"; for t in 60 61; do "$D/bin/busybox" ip route show table $t; done
     echo "--- app compatibility: $(nemesis setting get usb.ethernet apps)"
     for f in apps apps.check; do if [ -f "$D/run/$f" ]; then cat "$D/run/$f"; fi; done

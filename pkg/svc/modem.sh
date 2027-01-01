@@ -243,7 +243,7 @@ guard() { # every turn of the service; it acts when the connection changed, and 
     fi
     p=$(phone_now)
     # twice more a little later: YAWL gives its entry back a moment after its phone has gone
-    if [ "$p" != "$phone" ]; then phone=$p again=3 told=; fi
+    if [ "$p" != "$phone" ]; then phone=$p again=3 told= asks=3; fi
     look=$((look + 1))
     if [ $again = 0 ] && [ "$state" = "$applied" ] && [ -n "$look" ] && [ $look -lt 10 ]; then return; fi
     look=0
@@ -266,7 +266,7 @@ guard() { # every turn of the service; it acts when the connection changed, and 
         nameservers=
         if [ -n "$applied" ] && [ -n "$car" ]; then nameservers=$(servers); kia_on; fi
         names_on
-        state=$applied
+        state=$applied asks=3
     elif [ $again -gt 0 ]; then
         if [ $again = 3 ] || [ $names = failed ]; then names_on; fi
         again=$((again - 1))

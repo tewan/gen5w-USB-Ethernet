@@ -21,6 +21,8 @@ for soc in tcc803x tcc897x; do
 done
 echo "DHCP client"
 bash "$here/build/busybox.sh" "$work/busybox" "$work/out/busybox"
+arm-linux-gnueabi-gcc -Os -march=armv7-a -marm -nostdlib -static -ffreestanding -fno-stack-protector -Wl,--build-id=none -s \
+    -o "$work/out/look" "$here/build/look.c"
 echo "Part for apps"
 bash "$here/build/app.sh" "$work/out/app.jar"
 python3 "$here/build/package.py" "$here/pkg" "$work/out" "$here/dist"

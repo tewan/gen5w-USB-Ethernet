@@ -96,10 +96,10 @@ sed -E 's/^(\t\tfd->f_op = &ep0?_io_operations;)/\1 fd->f_mode |= FMODE_CAN_READ
 echo 'obj-m := gadgetfs.o' > "$g/Makefile"
 mk M="$g" modules 2>&1 | grep -v 'Symbol version' || true
 ${CROSS}gcc -static -pthread -o "$w/phone" "$root/test/phone.c"
-# YAWL USB Tether itself (AGPL-3.0), to run beside it. Only for the tests: nothing of it is in this package.
+# YAWL USB Tether and YAWL AA Tunnel themselves (AGPL-3.0), to run beside it. Only for the tests: nothing of them is in this package.
 # Needs: apt-get install gcc-arm-linux-gnueabihf autoconf automake libtool pkg-config
 y=$w/yawl
-if [ ! -f "$y/usb-tether" ]; then
+if [ ! -f "$y/aa-tunnel" ]; then
     rm -rf "$y"; mkdir "$y"
     get() { git init -q "$y/$1"; git -C "$y/$1" fetch -q --depth 1 "$2" "$3"; git -C "$y/$1" -c advice.detachedHead=false checkout -q FETCH_HEAD; }
     get src https://github.com/alexkozler/Gen5W-YAWL-USB-Tether 15410d3b6032e71a817b5c2cc8d4302519e60a94   # 0.2.4
@@ -107,6 +107,8 @@ if [ ! -f "$y/usb-tether" ]; then
     (cd "$y/libusb"; autoreconf -fi; ./configure --host=arm-linux-gnueabihf --prefix="$y/usb" --disable-udev --disable-shared --enable-static
         make -j"$(nproc)" install) > "$y/log" 2>&1 || { tail "$y/log"; exit 1; }
     arm-linux-gnueabihf-gcc -Os -std=c11 -static "$y"/src/native/*.c -I"$y/usb/include/libusb-1.0" "$y/usb/lib/libusb-1.0.a" -pthread -o "$y/usb-tether"
+    get aa https://github.com/alexkozler/Gen5W-YAWL-AA-Tunnel d57b83b1731eb6e2c916b0238a8522e41f3f7779   # 0.3.4
+    arm-linux-gnueabihf-gcc -O2 -static "$y/aa/native/internet.c" -o "$y/aa-tunnel"
 fi
 base=http://ports.ubuntu.com/ubuntu-ports
 for c in main universe; do curl -sfL "$base/dists/noble/$c/binary-armhf/Packages.gz" | gzip -d; done > "$w/Packages"

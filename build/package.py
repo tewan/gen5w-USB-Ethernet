@@ -14,6 +14,7 @@ MODULES = ("r8152.ko", "asix.ko", "ax88179_178a.ko")
 files = {str(p.relative_to(pkg)): p.read_bytes() for p in sorted(pkg.rglob("*")) if p.is_file()}
 files["bin/app.jar"] = (built / "app.jar").read_bytes()
 files["bin/busybox"] = (built / "busybox").read_bytes()
+files["bin/look"] = (built / "look").read_bytes()
 for soc in ("tcc803x", "tcc897x"):
     for m in MODULES:
         data = (built / soc / m).read_bytes()
@@ -30,7 +31,7 @@ def write(path, entries):
         for name, data in sorted(entries.items(), key=lambda e: (e[0] != "NEMESIS.data", e[0])):
             i = zipfile.ZipInfo(name, (2026, 1, 1, 0, 0, 0))
             i.compress_type = zipfile.ZIP_DEFLATED
-            i.external_attr = (0o755 if name.endswith((".sh", "busybox")) else 0o644) << 16
+            i.external_attr = (0o755 if name.endswith((".sh", "busybox", "/look")) else 0o644) << 16
             z.writestr(i, data)
 
 

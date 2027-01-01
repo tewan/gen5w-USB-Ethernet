@@ -88,11 +88,19 @@ car_default() { # "<gateway or -> <interface>" of the car's own default route
     ip route show | while read -r k v g d i _; do
         [ "$k" = default ] || continue
         if [ "$v" = dev ]; then i=$g g=-; fi
-        case $i in ethusb*|$PHONE) ;; *) echo "$g $i"; break ;; esac
+        phones_link "$i" && continue
+        case $i in ethusb*) ;; *) echo "$g $i"; break ;; esac
     done
 }
 first_default() { # is the cable's default route still the first, but for a phone's?
-    ip route show | { while read -r k _ _ _ i _; do [ "$k" = default ] && [ "$i" != $PHONE ] && break; done; [ "$i" = "$IF" ]; }
+    ip route show | {
+        while read -r k v g _ i _; do
+            [ "$k" = default ] || continue
+            if [ "$v" = dev ]; then i=$g; fi
+            phones_link "$i" || break
+        done
+        [ "$i" = "$IF" ]
+    }
 }
 rules_on() {
     if [ -n "$car" ]; then
@@ -165,7 +173,7 @@ dns_pick() { # until one was found, again every 30 s: a router that has just sta
 dns_off() {
     ndc resolver flushif "$1" >/dev/null 2>&1
     back=$(ip route show | while read -r k _ _ d i _; do
-        if [ "$k" = default ] && [ "$d" = dev ] && [ "$i" != $PHONE ]; then echo "$i"; break; fi
+        if [ "$k" = default ] && [ "$d" = dev ] && ! phones_link "$i"; then echo "$i"; break; fi
     done)
     if [ -z "$back" ]; then
         for m in rmnet0 rmnet1; do
@@ -279,7 +287,7 @@ keep() {
         if [ -n "$last" ]; then dhcp_stop; net_down; last=; fi
         other=$(taken)
         if [ -n "$other" ]; then status "Another driver has the adapter ($other). Unplug it and plug it in again, or send the report"
-        elif [ "$phone" = 2 ]; then status "No adapter. YAWL USB Tether is connected"
+        elif [ "$phone" = 2 ]; then status "No adapter. $(phone_name) is connected"
         else status "No adapter"; fi
         return
     fi
@@ -319,7 +327,7 @@ keep() {
 }
 
 mkdir -p "$RUN"
-chmod 755 "$BB" "$D/scripts/lease.sh"
+chmod 755 "$BB" "$D/bin/look" "$D/scripts/lease.sh"
 if [ "$1" = down ]; then down "$2"; rm -f "$RUN/status" "$RUN/modem"; exit 0; fi
 
 # NEMESIS gives a stopping service 0.2 s, so the clean-up goes on without it. The guard stays until the package is removed.
@@ -334,7 +342,7 @@ while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2 & wait $!; done
 sleep 5 & wait $!
 down keep # what a killed service left, but not the guard: that only gets replaced
 shown= last= applied= lease= watch=0 seen=0 slow=0 dns= picked=0 note= turns=0
-aside= proven= bad=0 phone=0 again=0
+aside= proven= bad=0 phone=0 again=0 asks=0
 helped=$(nemesis setting get usb.ethernet apps)
 [ "$helped" = 1 ] || apps_off
 kia= others= apps_for=none state=start look=0 names= asked= guard_shown= car= nameservers=
@@ -342,6 +350,7 @@ say "Started on $soc"
 while :; do
     keep
     guard
+    ask_tunnel
     apps
     watch
     sleep 3 & wait $!

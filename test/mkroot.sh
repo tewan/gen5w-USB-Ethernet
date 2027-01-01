@@ -106,6 +106,9 @@ y=$r/data/nemesis/apps/yawl.usb.tether yawl=$(dirname "$debs")/yawl
 cp -r "$yawl/src/package" "$y"; mkdir -p "$y/bin" "$r/data/nemesis/settings" "$r/data/nemesis/bin"
 cp "$yawl/usb-tether" "$y/bin/"; cp "$r/bin/busybox" "$y/bin/udhcpc"; cp "$pkg/bin/busybox" "$y/bin/udhcpc"; cp /dev/null "$y/bin/usbmuxd"
 printf 'enabled=1\nstore-route=1\niphone=0\n' > "$r/data/nemesis/settings/yawl.usb.tether"
+y=$r/data/nemesis/apps/yawl.aa.tunnel; cp -r "$yawl/aa/package" "$y"; mkdir -p "$y/bin" "$r/data/data/com.yawl.aatunnel.hu/shared_prefs"
+cp "$yawl/aa-tunnel" "$y/bin/yawl-aa-tunnel"
+printf '<map>\n<boolean name="enabled" value="true" />\n</map>\n' > "$r/data/data/com.yawl.aatunnel.hu/shared_prefs/internet_link.xml"
 cp "$(find "$t" -path '*bin/ip' -type f -size +100k | head -1)" "$r/bin/ip"; chmod 755 "$r/bin/ip"
 python3 - "$r/properties" <<'P'
 import struct, sys
