@@ -167,13 +167,16 @@ names_set() { # interface, users or ranges of them
         case $out in
             *200*) echo "$i ${r%-*} ${r#*-}" >> "$RUN/names" ;;
             # Android refuses a user that is in a range already: another package looks after that one
-            *) say "DNS choice for user $r refused: $out"; names=failed ;;
+            *) [ "$told" = "$out" ] || say "DNS choice for user $r refused: $out"
+                told=$out names=failed ;;
         esac
     done
 }
 names_on() {
     names_off
     names=ok
+    if [ "$phone" = 2 ]; then return; fi # svc/yawl.sh: everybody asks by the phone, or by the cable if that goes first
+    if [ "$phone" = 1 ] && [ -z "$applied" ]; then names=free; return; fi
     if [ -z "$applied" ]; then
         ndc resolver setifdns $NODNS "" $DEAD >/dev/null 2>&1
         names_set $NODNS $others
@@ -238,8 +241,11 @@ guard() { # every turn of the service; it acts when the connection changed, and 
         kia=
         return
     fi
+    p=$(phone_now)
+    # twice more a little later: YAWL gives its entry back a moment after its phone has gone
+    if [ "$p" != "$phone" ]; then phone=$p again=3 told=; fi
     look=$((look + 1))
-    if [ "$state" = "$applied" ] && [ -n "$look" ] && [ $look -lt 10 ]; then return; fi
+    if [ $again = 0 ] && [ "$state" = "$applied" ] && [ -n "$look" ] && [ $look -lt 10 ]; then return; fi
     look=0
     if [ "$(cat /data/system/packages.list)" != "$listed" ]; then # an app came or went
         users || { kia=; return; }
@@ -261,6 +267,9 @@ guard() { # every turn of the service; it acts when the connection changed, and 
         if [ -n "$applied" ] && [ -n "$car" ]; then nameservers=$(servers); kia_on; fi
         names_on
         state=$applied
+    elif [ $again -gt 0 ]; then
+        if [ $again = 3 ] || [ $names = failed ]; then names_on; fi
+        again=$((again - 1))
     fi
     if [ "$names" = ok ]; then guard_status "Only the car's own software may use it"
     else guard_status "Only the car's own software may use it, but other apps' DNS lookups may pass"; fi

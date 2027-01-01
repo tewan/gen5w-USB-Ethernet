@@ -15,7 +15,7 @@ cp "$(find "$t" -name 'ld-linux-armhf.so.3' -type f | head -1)" "$r/lib/ld-linux
 ln -s arm-linux-gnueabihf "$r/usr/lib/x" 2>/dev/null || true
 cp "$(find "$t" -name xtables-legacy-multi -type f)" "$r/bin/iptables"
 cp "$r/bin/iptables" "$r/bin/ip6tables"
-cp "$(dirname "$debs")/as" "$(dirname "$debs")/uev" "$(dirname "$debs")/dnsd" "$r/bin/"
+cp "$(dirname "$debs")/as" "$(dirname "$debs")/uev" "$(dirname "$debs")/dnsd" "$(dirname "$debs")/phone" "$r/bin/"; cp "$(dirname "$debs")/gadgetfs/gadgetfs.ko" "$r/"
 # toolbox: no head, tail, cut, tr, sed, awk, printf
 for c in cat grep date mv rm rmdir mkdir ls chmod kill sleep insmod rmmod; do ln -s /bin/busybox "$r/system/bin/$c"; done
 stub() { cat > "$r/system/bin/$1"; chmod 755 "$r/system/bin/$1"; }
@@ -30,7 +30,7 @@ S
 stub ndc <<'S'
 #!/system/bin/sh
 echo "$*" >> /tmp/ndc
-m=/tmp/ndcmap; touch $m
+m=/tmp/ndcmap; : >> $m
 ok() { echo "200 0 Resolver command succeeded"; exit 0; }
 bad() { echo "400 0 Resolver command failed (Invalid argument)"; exit 0; }
 case $2 in
@@ -48,6 +48,10 @@ S
 stub nemesis <<'S'
 #!/system/bin/sh
 case $2.$4 in get.apps) cat /tmp/toggle 2>/dev/null || echo 0 ;; set.*) echo "$6" >> /tmp/status ;; esac
+S
+stub ip <<'S'
+#!/system/bin/sh
+LD_LIBRARY_PATH=/usr/lib/arm-linux-gnueabihf exec /bin/ip "$@"
 S
 stub iptables <<'S'
 #!/system/bin/sh
@@ -97,6 +101,28 @@ stub dumpsys <<'S'
 exit 0
 S
 cp -r "$pkg" "$r/data/nemesis/apps/usb.ethernet"
+# YAWL USB Tether as NEMESIS would install it, the settings it reads, and Android's memory of properties, which it reads as well
+y=$r/data/nemesis/apps/yawl.usb.tether yawl=$(dirname "$debs")/yawl
+cp -r "$yawl/src/package" "$y"; mkdir -p "$y/bin" "$r/data/nemesis/settings" "$r/data/nemesis/bin"
+cp "$yawl/usb-tether" "$y/bin/"; cp "$r/bin/busybox" "$y/bin/udhcpc"; cp "$pkg/bin/busybox" "$y/bin/udhcpc"; cp /dev/null "$y/bin/usbmuxd"
+printf 'enabled=1\nstore-route=1\niphone=0\n' > "$r/data/nemesis/settings/yawl.usb.tether"
+cp "$(find "$t" -path '*bin/ip' -type f -size +100k | head -1)" "$r/bin/ip"; chmod 755 "$r/bin/ip"
+python3 - "$r/properties" <<'P'
+import struct, sys
+data = b""
+def part(name, prop=0, children=0):
+    global data
+    at = len(data)
+    data += struct.pack("<B3x4I", len(name), prop, 0, 0, children) + name + b"\0"
+    data += b"\0" * (-len(data) % 4)
+    return at
+part(b"", 0, 24); part(b"sys", 0, 48)
+assert len(data) == 48, len(data)
+at = part(b"boot_completed", 84)
+assert len(data) == 84, len(data)
+data += struct.pack("<I92s", 1 << 24, b"1") + b"sys.boot_completed\0"
+open(sys.argv[1], "wb").write((struct.pack("<4I", len(data), 0, 0x504f5250, 0xfc6ed0ab) + b"\0" * 112 + data).ljust(131072, b"\0"))
+P
 find "$r/data/nemesis/apps" -type f -exec chmod 644 {} +   # an unzip may drop the modes
 mkdir "$r/bin/rig"; cp "$pkg/bin/busybox" "$r/bin/rig/busybox"; chmod 755 "$r/bin/rig/busybox"; cp "$ko" "$r/cdc_ether.ko"; mkdir "$r/drivers"; cp "$(dirname "$debs")"/drivers/*.ko "$r/drivers/"
 cat > "$r/init" <<'S'

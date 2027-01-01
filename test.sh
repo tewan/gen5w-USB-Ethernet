@@ -15,6 +15,9 @@ try "a normal router, unplugging, stopping, uninstalling" main 192.168.8.0/24 19
 try "a router in the CarPlay hotspot's range" overlap 192.168.0.0/24 192.168.0.254
 try "a router on the car's own address" clash 192.168.0.0/24 192.168.0.1
 try "adapters with a generic way to work" modes 192.168.8.0/24 192.168.8.1
+for a in 1.1.1.1 8.8.8.8; do ip addr add $a/32 dev lo; done
+try "beside YAWL USB Tether" yawl 192.168.8.0/24 192.168.8.1
+for a in 1.1.1.1 8.8.8.8; do ip addr del $a/32 dev lo; done
 kill $web; ip addr del 203.0.113.5/32 dev lo 2>/dev/null
 [ $bad = 0 ] && echo "All passed" || echo "FAILED, see $w/log"
 exit $bad

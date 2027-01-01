@@ -17,12 +17,13 @@ BB=$D/bin/busybox
 export LEASE=$RUN/lease
 T=77 CAR=78
 P_DNS=7708 P_MAIN=7710 P_KIA=7711 P_MODEM=7712 P_OWN=7716 P_HOTSPOT=7717 P_WIRED=7720
-P_LAST=32765 # just before the main table's own rule, after any of Android's
+P_LAST=32764 # shortly before the main table's own rule, after any of Android's. Not 32765: YAWL USB Tether needs that
 CH=NEM_USBETH
 DNS="1.1.1.1 8.8.8.8" # for everything on the cable. The router's own only where it lets neither of these through
 IPT=iptables
 . "$D/svc/modem.sh"
 . "$D/svc/apps.sh"
+. "$D/svc/yawl.sh"
 
 say() { echo "$(date '+%m-%d %H:%M:%S') $*"; log -t USB-ETH "$*"; }
 ip() { "$BB" ip "$@"; }
@@ -53,6 +54,7 @@ dhcp_stop() {
 }
 dhcp_start() {
     dhcp_stop
+    proven=
     "$BB" udhcpc -f -i "$IF" -s "$D/scripts/lease.sh" -x hostname:car -t 4 -T 3 -A 10 >/dev/null 2>&1 &
     echo $! > "$RUN/dhcp.pid"
 }
@@ -86,11 +88,11 @@ car_default() { # "<gateway or -> <interface>" of the car's own default route
     ip route show | while read -r k v g d i _; do
         [ "$k" = default ] || continue
         if [ "$v" = dev ]; then i=$g g=-; fi
-        case $i in ethusb*) ;; *) echo "$g $i"; break ;; esac
+        case $i in ethusb*|$PHONE) ;; *) echo "$g $i"; break ;; esac
     done
 }
-first_default() { # is the cable's default route still the first?
-    ip route show | { while read -r k _ _ _ i _; do [ "$k" = default ] && break; done; [ "$i" = "$IF" ]; }
+first_default() { # is the cable's default route still the first, but for a phone's?
+    ip route show | { while read -r k _ _ _ i _; do [ "$k" = default ] && [ "$i" != $PHONE ] && break; done; [ "$i" = "$IF" ]; }
 }
 rules_on() {
     if [ -n "$car" ]; then
@@ -163,7 +165,7 @@ dns_pick() { # until one was found, again every 30 s: a router that has just sta
 dns_off() {
     ndc resolver flushif "$1" >/dev/null 2>&1
     back=$(ip route show | while read -r k _ _ d i _; do
-        if [ "$k" = default ] && [ "$d" = dev ]; then echo "$i"; break; fi
+        if [ "$k" = default ] && [ "$d" = dev ] && [ "$i" != $PHONE ]; then echo "$i"; break; fi
     done)
     if [ -z "$back" ]; then
         for m in rmnet0 rmnet1; do
@@ -175,7 +177,7 @@ dns_off() {
 }
 
 net_down() {
-    applied= gone= state=stale
+    applied= gone= aside= state=stale
     [ -f "$RUN/up" ] || return
     read -r gone < "$RUN/up"
     kia_off
@@ -214,6 +216,8 @@ net_up() { # from the lease
     done
     net=$("$BB" ipcalc -n "$addr/$bits")
     net=${net#NETWORK=}
+    # a phone is in use: first see whether the cable has any internet
+    if [ -z "$applied" ] && [ -z "$proven" ] && [ "$(phone_now)" = 2 ]; then stand_by 1; return; fi
     car=$(car_default)
     modem=$(modem)
     now="$addr/$bits $gw $lan $modem $car $(ip -4 -o addr show dev wlan0 2>/dev/null)"
@@ -275,6 +279,7 @@ keep() {
         if [ -n "$last" ]; then dhcp_stop; net_down; last=; fi
         other=$(taken)
         if [ -n "$other" ]; then status "Another driver has the adapter ($other). Unplug it and plug it in again, or send the report"
+        elif [ "$phone" = 2 ]; then status "No adapter. YAWL USB Tether is connected"
         else status "No adapter"; fi
         return
     fi
@@ -303,12 +308,13 @@ keep() {
         status "Cable connected, waiting for an address"
         return
     fi
+    standing_by && return
     slow=$((slow + 1))
     if [ -z "$applied" ] || [ "$(cat "$LEASE")" != "$lease" ] || [ $slow -ge 10 ]; then
         lease=$(cat "$LEASE") slow=0
         firewall_ok || firewall_on
         net_up
-        if [ -n "$applied" ]; then dns_on; dns_pick; fi
+        if [ -n "$applied" ]; then dns_on; dns_pick; still_works; fi
     fi
 }
 
@@ -328,6 +334,7 @@ while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2 & wait $!; done
 sleep 5 & wait $!
 down keep # what a killed service left, but not the guard: that only gets replaced
 shown= last= applied= lease= watch=0 seen=0 slow=0 dns= picked=0 note= turns=0
+aside= proven= bad=0 phone=0 again=0
 helped=$(nemesis setting get usb.ethernet apps)
 [ "$helped" = 1 ] || apps_off
 kia= others= apps_for=none state=start look=0 names= asked= guard_shown= car= nameservers=

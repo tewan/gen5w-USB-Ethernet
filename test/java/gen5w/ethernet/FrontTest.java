@@ -122,6 +122,10 @@ public class FrontTest {
         file.delete();
         check("no routing table to read: still Android's answer", "0CONNECTED", info(call(14)));
 
+        routes(CABLE.replace("ethusb0", "usbtether0"), MODEM, HOTSPOT);
+        check("YAWL's phone only: Android's answer", true, Front.cable() == null);
+        routes(CABLE.replace("ethusb0", "usbtether0"), CABLE, MODEM);
+        check("YAWL's phone in front of the cable", "ethusb0", Front.cable());
         routes(CABLE, MODEM, LATE, HOTSPOT);
         check("cable: the active connection is Ethernet", "9CONNECTED+", info(call(14)));
         check("cable: asked for Ethernet, though Android has none", "9CONNECTED+", info(call(16, 9)));

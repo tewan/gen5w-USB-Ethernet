@@ -36,7 +36,7 @@ iptables -A OUTPUT -o rmnet0 -j ACCEPT; iptables -A OUTPUT -o wlan0 -j ACCEPT; i
 iptables -A INPUT -i rmnet0 -m state --state ESTABLISHED,RELATED -j ACCEPT
 iptables -N NEM_WPP; iptables -A NEM_WPP -i wlan0 -s 192.168.0.0/24 -p tcp --dport 7000 -j ACCEPT; iptables -I INPUT 1 -j NEM_WPP
 iptables -A FORWARD -i wlan0 -o rmnet0 -j ACCEPT
-$B ip rule add pref 32765 from 100.99.0.0/16 lookup 61   # one of Android's, where the package also puts two
+$B ip rule add pref 32764 from 100.99.0.0/16 lookup 61   # one of Android's, where the package also puts two
 fw() { iptables -S; ip6tables -S; iptables -t mangle -S; iptables -t nat -S; }
 main > /tmp/main.before; fw > /tmp/fw.before; cat /proc/sys/net/ipv4/conf/rmnet0/rp_filter > /tmp/rp.before; $B ip rule show > /tmp/rule.before
 
@@ -71,6 +71,7 @@ modem_only_kia() {
     ok "$1: the guard says it is complete" $b grep -qx "Only the car's own software may use it" $A/run/modem
 }
 
+if [ $S = yawl ]; then . /yawl.sh; echo END; exit; fi
 # ---- the real drivers, then the emulated adapter's
 sh $A/scripts/check.sh; ok "install check accepts this platform" [ $? = 0 ]
 # a network that lets no DNS through, whatever the machine under the emulator can reach
