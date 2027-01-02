@@ -185,7 +185,7 @@ dns_off() {
 }
 
 net_down() {
-    applied= gone= aside= state=stale
+    applied= gone= aside= fresh= state=stale
     [ -f "$RUN/up" ] || return
     read -r gone < "$RUN/up"
     kia_off
@@ -238,15 +238,14 @@ net_up() { # from the lease
         ip route add "$net/$bits" dev "$IF" src "$addr" table $T
         ip route add default via "$gw" dev "$IF" src "$addr" table $T onlink ||
             { net_down; status "No internet: cannot use gateway $gw"; return; }
-        ip route prepend default via "$gw" dev "$IF" src "$addr" onlink
-        dns="$DNS $lan" picked=0 note=
+        dns="$DNS $lan" picked=0 note= fresh=1
         dns_on
         applied=$now
     elif ! ip rule show | grep -q "^$P_WIRED:" || ! first_default; then
         applied=
         return
     fi
-    status "Connected: $addr$note"
+    [ -n "$fresh" ] || status "Connected: $addr$note" # else when all is in place, by dns_pick
 }
 
 find_adapter() {
@@ -287,7 +286,7 @@ keep() {
         if [ -n "$last" ]; then dhcp_stop; net_down; last=; fi
         other=$(taken)
         if [ -n "$other" ]; then status "Another driver has the adapter ($other). Unplug it and plug it in again, or send the report"
-        elif [ "$phone" = 2 ]; then status "No adapter. $(phone_name) is connected"
+        elif [ "$phone" = 2 ] && [ -n "$(phone_name)" ]; then status "No adapter. $(phone_name) is connected"
         else status "No adapter"; fi
         return
     fi
@@ -322,7 +321,17 @@ keep() {
         lease=$(cat "$LEASE") slow=0
         firewall_ok || firewall_on
         net_up
-        if [ -n "$applied" ]; then dns_on; dns_pick; still_works; fi
+        if [ -n "$applied" ]; then
+            dns_on
+            if [ -n "$fresh" ]; then
+                # NEMESIS Manager looks names up the moment it sees this route. By then it has to ask by the cable
+                guard
+                ip route prepend default via "$gw" dev "$IF" src "$addr" onlink
+                fresh=
+            fi
+            dns_pick
+            still_works
+        fi
     fi
 }
 
@@ -350,7 +359,7 @@ while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2 & wait $!; done
 sleep 5 & wait $!
 down keep # what a killed service left, but not the guard: that only gets replaced
 shown= last= applied= lease= watch=0 seen=0 slow=0 dns= picked=0 note= turns=0
-aside= proven= bad=0 phone=0 again=0 asks=0 way=
+aside= proven= bad=0 phone=0 again=0 asks=0 way= fresh=
 helped=$(nemesis setting get usb.ethernet apps)
 [ "$helped" = 1 ] || apps_off
 kia= others= apps_for=none state=start look=0 names= asked= guard_shown= car= nameservers=
@@ -361,5 +370,5 @@ while :; do
     ask_tunnel
     apps
     watch
-    sleep 3 & wait $!
+    for _ in 1 2 3; do sleep 1 & wait $!; phone_came && break; done
 done

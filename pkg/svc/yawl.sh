@@ -33,7 +33,16 @@ phone_now() { # 0: none. 1: there is one, or may be at any moment. 2: the head u
     if [ $n = 1 ] && ip rule show | grep -qE "^($USB_RULE|$TUNNEL_RULE):"; then n=2; fi
     echo $n
 }
-phone_name() { if [ -d /sys/class/net/$USB ]; then echo "YAWL USB Tether"; else echo "YAWL AA Tunnel"; fi; }
+phone_name() { # or nothing, if it has just gone
+    if [ -d /sys/class/net/$USB ]; then echo "YAWL USB Tether"
+    elif [ -d /sys/class/net/$TUNNEL ]; then echo "YAWL AA Tunnel"; fi
+}
+phone_came() { # every second: USB Tether has its address, and wants the lookups next
+    [ "$phone" = 0 ] && [ -d /sys/class/net/$USB ] || return
+    rx=0
+    read -r rx < /sys/class/net/$USB/statistics/rx_packets
+    [ "$rx" != 0 ]
+} 2>/dev/null
 phones_link() { case $1 in $USB|$TUNNEL) return 0 ;; esac; return 1; }
 ask_tunnel() { # three times at most, each after the last has had its chance
     [ $asks -gt 0 ] && [ "$phone" = 1 ] && [ -z "$applied" ] && [ "$names" = free ] || return

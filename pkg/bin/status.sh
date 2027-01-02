@@ -61,7 +61,7 @@ if [ "$1" = -v ]; then
     echo "--- YAWL USB Tether"; if [ -d /data/nemesis/apps/yawl.usb.tether ]; then
         grep '^package-version' /data/nemesis/apps/yawl.usb.tether/NEMESIS.data; cat /data/nemesis/apps/yawl.usb.tether/runtime/status
         for t in 200 201 202; do echo "table $t"; "$D/bin/busybox" ip route show table $t; done
-        "$B" tail -n 30 /data/nemesis/logs/yawl.usb.tether/tether.log
+        "$B" tail -n 40 /data/nemesis/logs/yawl.usb.tether/tether.log | grep -viE 'serial|udid' # a report may be posted
     fi
     echo "--- YAWL AA Tunnel"; if [ -d /data/nemesis/apps/yawl.aa.tunnel ]; then
         grep '^package-version' /data/nemesis/apps/yawl.aa.tunnel/NEMESIS.data

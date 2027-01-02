@@ -102,7 +102,7 @@ y=$w/yawl
 if [ ! -f "$y/aa-tunnel" ]; then
     rm -rf "$y"; mkdir "$y"
     get() { git init -q "$y/$1"; git -C "$y/$1" fetch -q --depth 1 "$2" "$3"; git -C "$y/$1" -c advice.detachedHead=false checkout -q FETCH_HEAD; }
-    get src https://github.com/alexkozler/Gen5W-YAWL-USB-Tether 15410d3b6032e71a817b5c2cc8d4302519e60a94   # 0.2.4
+    get src https://github.com/alexkozler/Gen5W-YAWL-USB-Tether fbeed8598d82f9009d15b78972104f8bc416df0e   # 0.2.5
     get libusb https://github.com/libusb/libusb 15a7ebb4d426c5ce196684347d2b7cafad862626
     (cd "$y/libusb"; autoreconf -fi; ./configure --host=arm-linux-gnueabihf --prefix="$y/usb" --disable-udev --disable-shared --enable-static
         make -j"$(nproc)" install) > "$y/log" 2>&1 || { tail "$y/log"; exit 1; }

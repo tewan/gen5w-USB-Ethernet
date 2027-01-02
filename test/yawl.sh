@@ -5,8 +5,15 @@ iptables -P OUTPUT ACCEPT; iptables -S > /tmp/fw.before   # as in the car, where
 $B ip rule del pref 32764; $B ip rule show > /tmp/rule.before   # the car has none there
 insmod /gadgetfs.ko; $b mkdir -p /gadget; $b mount -t gadgetfs none /gadget
 /bin/uev > /tmp/uev &
+asks_phone() { # 0.2.5 enters everybody in several pieces if it has to
+    for u in 0 1000 1013 10003 10005 10050 19999; do
+        f=; while read -r i l h; do if [ $u -ge $l ] && [ $u -le $h ]; then f=$i; fi; done < /tmp/ndcmap
+        [ "$f" = usbtether0 ] || { echo "$u: $f"; return 1; }
+    done
+}
 ours() { sh $A/svc/ethernet.sh > /tmp/svc 2>&1 & svc=$!; }
-yawl() { sh $Y/svc/tether.sh > /tmp/yawl 2>&1 & ysvc=$!; }
+mkdir -p /data/nemesis/logs/yawl.usb.tether; $b ln -s /data/nemesis/logs/yawl.usb.tether/tether.log /tmp/yawl
+yawl() { sh $Y/svc/tether.sh >> /tmp/yawl 2>&1 & ysvc=$!; }
 phone_in() { /bin/phone > /tmp/phone 2>&1 & phone=$!; }
 phone_out() { kill -9 $phone; }
 logs() { echo "- this package: $(cat $A/run/status)"; $b tail -15 /tmp/svc; echo "- YAWL: $(cat $Y/runtime/status)"; $b tail -25 /tmp/yawl; $b cat /tmp/phone; $B ip rule show; $B ip route show; cat /tmp/ndcmap; }
@@ -27,7 +34,7 @@ mkdir -p $A/run; echo "another" > $A/run/boot; echo "nemnone0 0 0" > $A/run/name
 yawl; sleep 3; phone_in
 ok "restart: YAWL connects first" theirs "IPv4 active" 90
 ours; sleep 15
-ok "restart: its lookup entry is not touched" $b grep -qx "usbtether0 0 19999" /tmp/ndcmap
+ok "restart: its lookup entry is not touched" asks_phone
 ok "restart: internet by it" by_phone
 phone_out; kill -15 $ysvc; sleep 8; kill -15 $svc; sleep 6
 ok "restart: nothing left of either" [ ! -s /tmp/ndcmap ]
@@ -39,7 +46,7 @@ phone_in
 ok "phone: YAWL connects, with the modem guard running" theirs "IPv4 active" 90
 ok "phone: YAWL's Store route too" theirs "IPv4 active. Store route published" 20
 ok "phone: internet by it" by_phone
-ok "phone: YAWL has Android's lookups" $b grep -qx "usbtether0 0 19999" /tmp/ndcmap
+ok "phone: YAWL has Android's lookups" asks_phone
 no "phone: none of this package's is in the way" $b grep -qE "nemnone0|ethusb0" /tmp/ndcmap
 ok "phone: the modem is still guarded" guarded
 driver() { for d in /sys/bus/usb/devices/*:*; do if [ "$(cat ${d%:*}/idVendor)" = 18d1 ]; then $b basename "$($b readlink $d/driver)"; fi; done; }
@@ -47,6 +54,8 @@ ok "phone: this package's drivers left it alone" [ "$(echo $(driver))" = "usbfs 
 ok "phone: and the car heard of it as usual" $b grep -q "^add@.*/usb[0-9]*/[0-9.-]*$" /tmp/uev
 ok "phone: the page says who has the connection" state "No adapter. YAWL USB Tether is connected" 20
 ok "phone: nobody fights over routes" calm
+at_once() { t=$(cut_up); $b timeout 30 $b nc -w 20 192.0.2.1 53 < /dev/null > /dev/null 2>&1; t=$(($(cut_up) - t)); echo "$t s"; [ $t -le 3 ]; }
+ok "phone: a lookup that still asks nowhere fails at once" at_once
 
 insmod /cdc_ether.ko
 echo "HOST: plug"
@@ -57,7 +66,7 @@ ok "cable as well: the car's own software keeps its modem" kia_by_modem
 sleep 35
 ok "cable as well: nobody fights over routes" calm
 ok "cable as well: still by it" by_cable
-ok "cable as well: YAWL keeps its link" theirs "IPv4 active" 5
+ok "cable as well: YAWL says that it waits" theirs "The phone is ready. Another connection is used first" 20
 ok "cable as well: and the page is calm" [ "$($b grep -c ' Connected: ' /tmp/svc)" = 1 ]
 
 echo "HOST: offline"
@@ -65,7 +74,7 @@ ok "garage: no internet on the cable, it stands by" state "Cable connected, but 
 ok "garage: internet by the phone" soon 30 by_phone
 sleep 40
 ok "garage: it stays so" calm
-ok "garage: no lookup entry in YAWL's way" $b grep -qx "usbtether0 0 19999" /tmp/ndcmap
+ok "garage: no lookup entry in YAWL's way" asks_phone
 echo "HOST: online"
 ok "out of the garage: the cable again" state "Connected: " 90
 ok "out of the garage: internet by it" by_cable
@@ -96,6 +105,10 @@ ok "this package stopped: YAWL goes on" by_phone
 ours; sleep 15
 ok "and started again beside it" by_phone
 phone_out
+no "the page never named the wrong package" $b grep "AA Tunnel" /tmp/svc
+sh $A/bin/status.sh -v > /tmp/report 2>&1
+ok "report: has YAWL's log" $b grep -A60 "^--- YAWL USB Tether" /tmp/report | $b grep -q "^package-version=0.2.5"
+no "report: without a serial number" $b grep -i serial /tmp/report
 ok "all out: the page says so" soon 30 grep -qx "No adapter" $A/run/status
 ok "all out: internet on the modem" soon 30 via 203.0.113.5 rmnet0
 ok "all out: added apps' lookups lead nowhere again" soon 60 $b grep -q "nemnone0 10050 10050" /tmp/ndcmap

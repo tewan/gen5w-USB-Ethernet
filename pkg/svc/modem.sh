@@ -12,7 +12,9 @@
 GUARD=NEM_GUARD PASS=NEM_GUARD_PASS ASK=NEM_GUARD_DNS KIA=NEM_KIA
 MARK=0x4b1a
 SIM="rmnet ccmni pdp ppp wwan"  # what a modem's interface may be called
-NODNS=nemnone0 DEAD=192.0.2.1    # an address that exists nowhere
+# An interface and its DNS server that exist nowhere. The address is refused on every link: a lookup that began without a
+# connection goes on asking there, and once there is one, it would wait for most of a minute.
+NODNS=nemnone0 DEAD=192.0.2.1 DEAD6=2001:db8::1
 SYSTEM="1000 1001 1021"         # system, radio, gps
 
 users() { # sets kia and others: user ranges that may and may not
@@ -60,12 +62,14 @@ users() { # sets kia and others: user ranges that may and may not
     done
 }
 
+dead() { if [ $IPT = iptables ]; then echo $DEAD; else echo $DEAD6; fi; }
 guard_off() {
     for IPT in iptables ip6tables; do
         for s in $SIM; do
             while $IPT -D OUTPUT -o $s+ -j $GUARD 2>/dev/null; do :; done
             while $IPT -D FORWARD -o $s+ -j $PASS 2>/dev/null; do :; done
         done
+        while $IPT -D OUTPUT -d $(dead) -j $GUARD 2>/dev/null; do :; done
         for c in $GUARD $PASS $ASK; do $IPT -F $c 2>/dev/null; $IPT -X $c 2>/dev/null; done
     done
     IPT=iptables
@@ -97,7 +101,7 @@ asks_on() { # Android's lookups are root's: only to those, so that no other root
     while $IPT -D $ASK $((n + 1)) 2>/dev/null; do :; done
 }
 asks_ok() { set -- $asked; [ "$(iptables -S $ASK 2>/dev/null | grep -c '^-A')" = $(($# + 1)) ]; }
-guard_want() { set -- $kia; echo "$(($# + 9)) 10"; }
+guard_want() { set -- $kia; echo "$(($# + 9)) 11"; }
 guard_ok() {
     for IPT in iptables ip6tables; do
         if [ "$(guard_count)" != "$(guard_want)" ]; then IPT=iptables; return 1; fi
@@ -115,8 +119,7 @@ guard_on() {
         ipt -A $PASS -j REJECT
         ipt -F $GUARD
         ipt -A $GUARD -j REJECT # closed while the rest is written
-        if [ $IPT = iptables ]; then ipt -A $GUARD -d $DEAD -j REJECT
-        else ipt -A $GUARD -d 2001:db8::1 -j REJECT; fi
+        ipt -A $GUARD -d $(dead) -j REJECT
         # RETURN and not ACCEPT: the car's own firewall still has its say
         for u in $kia; do ipt -A $GUARD -m owner --uid-owner "$u" -j RETURN; done
         for p in udp tcp; do
@@ -127,6 +130,8 @@ guard_on() {
         ipt -A $GUARD -m state --state ESTABLISHED -j RETURN # the kernel's own closing packets have no user
         ipt -A $GUARD -j REJECT
         ipt -D $GUARD 1
+        while $IPT -D OUTPUT -d $(dead) -j $GUARD 2>/dev/null; do :; done
+        ipt -I OUTPUT 1 -d $(dead) -j $GUARD
         for s in $SIM; do
             while $IPT -D OUTPUT -o $s+ -j $GUARD 2>/dev/null; do :; done
             while $IPT -D FORWARD -o $s+ -j $PASS 2>/dev/null; do :; done

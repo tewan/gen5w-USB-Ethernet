@@ -58,6 +58,7 @@ silent() { # uid: nothing at all leaves by the modem
     for _ in 1 2 3; do $b timeout 1 /bin/as $1 $b wget -q -O - http://203.0.113.5:8099/hello.txt >/dev/null 2>&1; done
     m1=$(($(tx rmnet0) - m0)); echo "uid $1 sent $m1 bytes"; [ $m1 -lt 60 ]
 }
+cut_up() { read -r u _ < /proc/uptime; echo ${u%%.*}; }
 modem_only_kia() {
     ok "$1: Kia's apps reach the internet by the modem" by 10003 rmnet0
     ok "$1: Android's system user too" by 1000 rmnet0
@@ -188,7 +189,11 @@ ok "the car's own Wi-Fi: the guard says it is complete" $b grep -qx "Only the ca
 $B ip link del wlan1; sleep 10
 ok "Wi-Fi gone: added apps' lookups lead nowhere again" $b grep -q "nemnone0 10050 10050" /tmp/ndcmap
 echo "HOST: plug"
+( while ! $B ip route show | $b grep -q "^default.*ethusb0"; do $b usleep 200000; done; cat /tmp/ndcmap > /tmp/ndcmap.seen ) &
 ok "reconnects when plugged in again" wait_for "Connected: " 60
+sleep 3; ok "NEMESIS Manager's lookups were on the cable before it could see the cable" $b grep -q "ethusb0 10005 10005" /tmp/ndcmap.seen
+t=$(cut_up); $b timeout 30 $b nc -w 20 192.0.2.1 53 </dev/null >/dev/null 2>&1; t=$(($(cut_up) - t)); echo "$t s"
+ok "a lookup that still asks nowhere fails at once" [ $t -le 3 ]
 ok "page loads again" get 203.0.113.5
 
 # Android puts its own DNS and routes back
@@ -197,9 +202,10 @@ $B ip rule del pref 7720; iptables -D INPUT -j NEM_USBETH
 # and the modem reconnects, with its default route in front
 $B ip route del default dev rmnet0; $B ip route prepend default via 100.77.12.33 dev rmnet0
 iptables -F NEM_GUARD; iptables -t mangle -D OUTPUT -o ethusb+ -j NEM_KIA
-sleep 45
+for _ in $($b seq 1 90); do manager ethusb0 > /dev/null && break; sleep 1; done; sleep 15
 ok "puts back the modem guard" iptables -C NEM_GUARD -m owner --socket-exists -j REJECT
 ok "Kia's apps are back on the modem" by 10003 rmnet0
+cat /tmp/svc
 ok "the cable's default route is first again" manager ethusb0
 ok "a phone's own internet still as before" phone
 ok "puts back a rule that went missing" via 203.0.113.5 ethusb0
