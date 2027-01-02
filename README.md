@@ -2,17 +2,18 @@
 
 # gen5w-USB-Ethernet
 
-**1.3.2-alpha, a test version** (branch `yawl-coexistence`; the release is 1.1.4-alpha), a [NEMESIS](https://github.com/xwtk/hmg_nemesis) package
+**1.3.2-alpha**, a [NEMESIS](https://github.com/xwtk/hmg_nemesis) package
 
 Wired internet for the head unit through a USB Ethernet adapter, by DHCP, next to wireless CarPlay.
 For kernel `3.18.24-tcc` on `tcc803x` (EV6, Ioniq 5) and `tcc897x`.
 
 **Status: early, but working in one car**: a 2022 Kia EV6 (`tcc803x`) with an ASIX AX88179 adapter (`0b95:1790`).
-There, 1.1.4-alpha connects, the NEMESIS store works over the cable, and with *App compatibility* on so do Gen5W
+There, it connects, the NEMESIS store works over the cable, and with *App compatibility* on so do Gen5W
 YouTube App and Gen5W Web Browser. Wireless CarPlay and Kia Connect keep working. Jellyfin on GEN5W does not work.
 Realtek adapters and `tcc897x` units have only been tested in an emulator or not at all. **Installed beside YAWL USB
-Tether 0.2.5** it works in the same car, with an iPad mini and the cable one after the other. Both at the same time,
-and YAWL AA Tunnel, have only been tested in the emulator.
+Tether 0.2.5** it works in the same car, with an iPad mini and the cable one after the other. YAWL AA Tunnel was installed
+there as well, but switched off. A phone and the cable at the same time, and AA Tunnel in use, have only been tested in the
+emulator.
 
 > [!WARNING]
 > **Use at your own risk.** This changes software in your car and runs as root on its head unit.
