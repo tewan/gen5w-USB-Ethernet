@@ -17,12 +17,13 @@ BB=$D/bin/busybox
 export LEASE=$RUN/lease
 T=77 CAR=78
 P_DNS=7708 P_MAIN=7710 P_KIA=7711 P_MODEM=7712 P_OWN=7716 P_HOTSPOT=7717 P_WIRED=7720
-P_LAST=32765 # just before the main table's own rule, after any of Android's
+P_LAST=32764 # shortly before the main table's own rule, after any of Android's. Not 32765: YAWL USB Tether needs that
 CH=NEM_USBETH
 DNS="1.1.1.1 8.8.8.8" # for everything on the cable. The router's own only where it lets neither of these through
 IPT=iptables
 . "$D/svc/modem.sh"
 . "$D/svc/apps.sh"
+. "$D/svc/yawl.sh"
 
 say() { echo "$(date '+%m-%d %H:%M:%S') $*"; log -t USB-ETH "$*"; }
 ip() { "$BB" ip "$@"; }
@@ -53,6 +54,7 @@ dhcp_stop() {
 }
 dhcp_start() {
     dhcp_stop
+    proven=
     "$BB" udhcpc -f -i "$IF" -s "$D/scripts/lease.sh" -x hostname:car -t 4 -T 3 -A 10 >/dev/null 2>&1 &
     echo $! > "$RUN/dhcp.pid"
 }
@@ -86,11 +88,19 @@ car_default() { # "<gateway or -> <interface>" of the car's own default route
     ip route show | while read -r k v g d i _; do
         [ "$k" = default ] || continue
         if [ "$v" = dev ]; then i=$g g=-; fi
+        phones_link "$i" && continue
         case $i in ethusb*) ;; *) echo "$g $i"; break ;; esac
     done
 }
-first_default() { # is the cable's default route still the first?
-    ip route show | { while read -r k _ _ _ i _; do [ "$k" = default ] && break; done; [ "$i" = "$IF" ]; }
+first_default() { # is the cable's default route still the first, but for a phone's?
+    ip route show | {
+        while read -r k v g _ i _; do
+            [ "$k" = default ] || continue
+            if [ "$v" = dev ]; then i=$g; fi
+            phones_link "$i" || break
+        done
+        [ "$i" = "$IF" ]
+    }
 }
 rules_on() {
     if [ -n "$car" ]; then
@@ -163,7 +173,7 @@ dns_pick() { # until one was found, again every 30 s: a router that has just sta
 dns_off() {
     ndc resolver flushif "$1" >/dev/null 2>&1
     back=$(ip route show | while read -r k _ _ d i _; do
-        if [ "$k" = default ] && [ "$d" = dev ]; then echo "$i"; break; fi
+        if [ "$k" = default ] && [ "$d" = dev ] && ! phones_link "$i"; then echo "$i"; break; fi
     done)
     if [ -z "$back" ]; then
         for m in rmnet0 rmnet1; do
@@ -175,7 +185,7 @@ dns_off() {
 }
 
 net_down() {
-    applied= gone= state=stale
+    applied= gone= aside= fresh= state=stale
     [ -f "$RUN/up" ] || return
     read -r gone < "$RUN/up"
     kia_off
@@ -214,6 +224,8 @@ net_up() { # from the lease
     done
     net=$("$BB" ipcalc -n "$addr/$bits")
     net=${net#NETWORK=}
+    # a phone is in use: first see whether the cable has any internet
+    if [ -z "$applied" ] && [ -z "$proven" ] && [ "$(phone_now)" = 2 ]; then stand_by 1; return; fi
     car=$(car_default)
     modem=$(modem)
     now="$addr/$bits $gw $lan $modem $car $(ip -4 -o addr show dev wlan0 2>/dev/null)"
@@ -226,15 +238,14 @@ net_up() { # from the lease
         ip route add "$net/$bits" dev "$IF" src "$addr" table $T
         ip route add default via "$gw" dev "$IF" src "$addr" table $T onlink ||
             { net_down; status "No internet: cannot use gateway $gw"; return; }
-        ip route prepend default via "$gw" dev "$IF" src "$addr" onlink
-        dns="$DNS $lan" picked=0 note=
+        dns="$DNS $lan" picked=0 note= fresh=1
         dns_on
         applied=$now
     elif ! ip rule show | grep -q "^$P_WIRED:" || ! first_default; then
         applied=
         return
     fi
-    status "Connected: $addr$note"
+    [ -n "$fresh" ] || status "Connected: $addr$note" # else when all is in place, by dns_pick
 }
 
 find_adapter() {
@@ -275,6 +286,7 @@ keep() {
         if [ -n "$last" ]; then dhcp_stop; net_down; last=; fi
         other=$(taken)
         if [ -n "$other" ]; then status "Another driver has the adapter ($other). Unplug it and plug it in again, or send the report"
+        elif [ "$phone" = 2 ] && [ -n "$(phone_name)" ]; then status "No adapter. $(phone_name) is connected"
         else status "No adapter"; fi
         return
     fi
@@ -303,17 +315,36 @@ keep() {
         status "Cable connected, waiting for an address"
         return
     fi
+    standing_by && return
     slow=$((slow + 1))
     if [ -z "$applied" ] || [ "$(cat "$LEASE")" != "$lease" ] || [ $slow -ge 10 ]; then
         lease=$(cat "$LEASE") slow=0
         firewall_ok || firewall_on
         net_up
-        if [ -n "$applied" ]; then dns_on; dns_pick; fi
+        if [ -n "$applied" ]; then
+            dns_on
+            if [ -n "$fresh" ]; then
+                # NEMESIS Manager looks names up the moment it sees this route. By then it has to ask by the cable
+                guard
+                ip route prepend default via "$gw" dev "$IF" src "$addr" onlink
+                fresh=
+            fi
+            dns_pick
+            still_works
+        fi
     fi
 }
 
+new_boot() { # what an earlier start of the head unit noted here went with it: nothing of that is to be taken back
+    read -r boot < /proc/sys/kernel/random/boot_id || return
+    [ "$(cat "$RUN/boot" 2>/dev/null)" = "$boot" ] && return
+    rm -f "$RUN"/names* "$RUN/up" "$RUN/rp" "$RUN/dhcp.pid" "$LEASE"
+    echo "$boot" > "$RUN/boot"
+}
+
 mkdir -p "$RUN"
-chmod 755 "$BB" "$D/scripts/lease.sh"
+new_boot
+chmod 755 "$BB" "$D/bin/look" "$D/scripts/lease.sh"
 if [ "$1" = down ]; then down "$2"; rm -f "$RUN/status" "$RUN/modem"; exit 0; fi
 
 # NEMESIS gives a stopping service 0.2 s, so the clean-up goes on without it. The guard stays until the package is removed.
@@ -328,6 +359,7 @@ while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2 & wait $!; done
 sleep 5 & wait $!
 down keep # what a killed service left, but not the guard: that only gets replaced
 shown= last= applied= lease= watch=0 seen=0 slow=0 dns= picked=0 note= turns=0
+aside= proven= bad=0 phone=0 again=0 asks=0 way= fresh=
 helped=$(nemesis setting get usb.ethernet apps)
 [ "$helped" = 1 ] || apps_off
 kia= others= apps_for=none state=start look=0 names= asked= guard_shown= car= nameservers=
@@ -335,7 +367,8 @@ say "Started on $soc"
 while :; do
     keep
     guard
+    ask_tunnel
     apps
     watch
-    sleep 3 & wait $!
+    for _ in 1 2 3; do sleep 1 & wait $!; phone_came && break; done
 done

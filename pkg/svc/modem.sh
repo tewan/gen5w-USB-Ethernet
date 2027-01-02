@@ -8,11 +8,13 @@
 #
 # DNS: Android 4.4 looks names up in one root process for everybody, so the firewall cannot tell who asked. Android
 # can give each user another "interface" for lookups, though: the cable for everybody else, and without the cable one
-# that leads nowhere.
+# that leads nowhere. But only while lookups would go by the modem: on the car's own Wi-Fi they are left as they are.
 GUARD=NEM_GUARD PASS=NEM_GUARD_PASS ASK=NEM_GUARD_DNS KIA=NEM_KIA
 MARK=0x4b1a
 SIM="rmnet ccmni pdp ppp wwan"  # what a modem's interface may be called
-NODNS=nemnone0 DEAD=192.0.2.1    # an address that exists nowhere
+# An interface and its DNS server that exist nowhere. The address is refused on every link: a lookup that began without a
+# connection goes on asking there, and once there is one, it would wait for most of a minute.
+NODNS=nemnone0 DEAD=192.0.2.1 DEAD6=2001:db8::1
 SYSTEM="1000 1001 1021"         # system, radio, gps
 
 users() { # sets kia and others: user ranges that may and may not
@@ -60,12 +62,14 @@ users() { # sets kia and others: user ranges that may and may not
     done
 }
 
+dead() { if [ $IPT = iptables ]; then echo $DEAD; else echo $DEAD6; fi; }
 guard_off() {
     for IPT in iptables ip6tables; do
         for s in $SIM; do
             while $IPT -D OUTPUT -o $s+ -j $GUARD 2>/dev/null; do :; done
             while $IPT -D FORWARD -o $s+ -j $PASS 2>/dev/null; do :; done
         done
+        while $IPT -D OUTPUT -d $(dead) -j $GUARD 2>/dev/null; do :; done
         for c in $GUARD $PASS $ASK; do $IPT -F $c 2>/dev/null; $IPT -X $c 2>/dev/null; done
     done
     IPT=iptables
@@ -97,7 +101,7 @@ asks_on() { # Android's lookups are root's: only to those, so that no other root
     while $IPT -D $ASK $((n + 1)) 2>/dev/null; do :; done
 }
 asks_ok() { set -- $asked; [ "$(iptables -S $ASK 2>/dev/null | grep -c '^-A')" = $(($# + 1)) ]; }
-guard_want() { set -- $kia; echo "$(($# + 9)) 10"; }
+guard_want() { set -- $kia; echo "$(($# + 9)) 11"; }
 guard_ok() {
     for IPT in iptables ip6tables; do
         if [ "$(guard_count)" != "$(guard_want)" ]; then IPT=iptables; return 1; fi
@@ -115,8 +119,7 @@ guard_on() {
         ipt -A $PASS -j REJECT
         ipt -F $GUARD
         ipt -A $GUARD -j REJECT # closed while the rest is written
-        if [ $IPT = iptables ]; then ipt -A $GUARD -d $DEAD -j REJECT
-        else ipt -A $GUARD -d 2001:db8::1 -j REJECT; fi
+        ipt -A $GUARD -d $(dead) -j REJECT
         # RETURN and not ACCEPT: the car's own firewall still has its say
         for u in $kia; do ipt -A $GUARD -m owner --uid-owner "$u" -j RETURN; done
         for p in udp tcp; do
@@ -127,6 +130,8 @@ guard_on() {
         ipt -A $GUARD -m state --state ESTABLISHED -j RETURN # the kernel's own closing packets have no user
         ipt -A $GUARD -j REJECT
         ipt -D $GUARD 1
+        while $IPT -D OUTPUT -d $(dead) -j $GUARD 2>/dev/null; do :; done
+        ipt -I OUTPUT 1 -d $(dead) -j $GUARD
         for s in $SIM; do
             while $IPT -D OUTPUT -o $s+ -j $GUARD 2>/dev/null; do :; done
             while $IPT -D FORWARD -o $s+ -j $PASS 2>/dev/null; do :; done
@@ -150,15 +155,17 @@ servers() { # the modem's DNS servers
     echo $found
 }
 names_off() { # exactly what was set, because Android keeps a list
-    [ -f "$RUN/names" ] || return
+    # Only ever once, and not from before a restart (new_boot): Android takes out the first entry that has either end in
+    # common, so a second "0 0" would take YAWL's 0-19999
+    mv "$RUN/names" "$RUN/names.$$" 2>/dev/null || return
     while read -r i l h; do
         # 4.4.2 wants the range alone, later 4.4 the interface too
         case $(ndc resolver clearifaceforuidrange "$l" "$h" 2>&1) in
             *200*) ;;
             *) ndc resolver clearifaceforuidrange "$i" "$l" "$h" >/dev/null 2>&1 ;;
         esac
-    done < "$RUN/names"
-    rm -f "$RUN/names"
+    done < "$RUN/names.$$"
+    rm -f "$RUN/names.$$"
 }
 names_set() { # interface, users or ranges of them
     i=$1; shift
@@ -167,13 +174,28 @@ names_set() { # interface, users or ranges of them
         case $out in
             *200*) echo "$i ${r%-*} ${r#*-}" >> "$RUN/names" ;;
             # Android refuses a user that is in a range already: another package looks after that one
-            *) say "DNS choice for user $r refused: $out"; names=failed ;;
+            *) [ "$told" = "$out" ] || say "DNS choice for user $r refused: $out"
+                told=$out names=failed ;;
         esac
     done
+}
+elsewhere() { # the interface of the car's own default route, if that is not the modem
+    d=$(car_default)
+    d=${d#* }
+    for s in $SIM; do case $d in $s*) return ;; esac; done
+    echo "$d"
 }
 names_on() {
     names_off
     names=ok
+    if [ "$phone" = 2 ]; then return; fi # svc/yawl.sh: everybody asks by the phone, or by the cable if that goes first
+    if [ -z "$applied" ] && [ -n "$(elsewhere)" ]; then
+        # Android asks there as well, unless it still has the modem's servers
+        a=$(getprop net.dns1)
+        case " $asked " in *" ${a:-none} "*) names=free ;; esac
+        return
+    fi
+    if [ "$phone" = 1 ] && [ -z "$applied" ]; then names=free; return; fi
     if [ -z "$applied" ]; then
         ndc resolver setifdns $NODNS "" $DEAD >/dev/null 2>&1
         names_set $NODNS $others
@@ -238,8 +260,14 @@ guard() { # every turn of the service; it acts when the connection changed, and 
         kia=
         return
     fi
+    p=$(phone_now)
+    # twice more a little later: YAWL gives its entry back a moment after its phone has gone
+    if [ "$p" != "$phone" ]; then phone=$p again=3 told= asks=3; fi
+    w=
+    if [ -z "$applied" ]; then w=$(elsewhere); fi
+    if [ "$w" != "$way" ]; then way=$w again=3 told=; fi
     look=$((look + 1))
-    if [ "$state" = "$applied" ] && [ -n "$look" ] && [ $look -lt 10 ]; then return; fi
+    if [ $again = 0 ] && [ "$state" = "$applied" ] && [ -n "$look" ] && [ $look -lt 10 ]; then return; fi
     look=0
     if [ "$(cat /data/system/packages.list)" != "$listed" ]; then # an app came or went
         users || { kia=; return; }
@@ -260,7 +288,10 @@ guard() { # every turn of the service; it acts when the connection changed, and 
         nameservers=
         if [ -n "$applied" ] && [ -n "$car" ]; then nameservers=$(servers); kia_on; fi
         names_on
-        state=$applied
+        state=$applied asks=3
+    elif [ $again -gt 0 ]; then
+        if [ $again = 3 ] || [ $names = failed ]; then names_on; fi
+        again=$((again - 1))
     fi
     if [ "$names" = ok ]; then guard_status "Only the car's own software may use it"
     else guard_status "Only the car's own software may use it, but other apps' DNS lookups may pass"; fi

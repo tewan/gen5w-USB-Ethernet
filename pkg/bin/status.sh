@@ -58,6 +58,16 @@ if [ "$1" = -v ]; then
             if [ "$n" = "${l#package:}" ] && [ "$u" -lt 10000 ]; then echo "$n $u"; fi
         done < /data/system/packages.list
     done
+    echo "--- YAWL USB Tether"; if [ -d /data/nemesis/apps/yawl.usb.tether ]; then
+        grep '^package-version' /data/nemesis/apps/yawl.usb.tether/NEMESIS.data; cat /data/nemesis/apps/yawl.usb.tether/runtime/status
+        for t in 200 201 202; do echo "table $t"; "$D/bin/busybox" ip route show table $t; done
+        "$B" tail -n 40 /data/nemesis/logs/yawl.usb.tether/tether.log | grep -viE 'serial|udid' # a report may be posted
+    fi
+    echo "--- YAWL AA Tunnel"; if [ -d /data/nemesis/apps/yawl.aa.tunnel ]; then
+        grep '^package-version' /data/nemesis/apps/yawl.aa.tunnel/NEMESIS.data
+        for t in 197 198; do echo "table $t"; "$D/bin/busybox" ip route show table $t; done
+        "$B" tail -n 40 /data/nemesis/logs/yawl.aa.tunnel/internet.log
+    fi
     echo "--- tables 60 and 61"; for t in 60 61; do "$D/bin/busybox" ip route show table $t; done
     echo "--- app compatibility: $(nemesis setting get usb.ethernet apps)"
     for f in apps apps.check; do if [ -f "$D/run/$f" ]; then cat "$D/run/$f"; fi; done

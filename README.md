@@ -2,15 +2,18 @@
 
 # gen5w-USB-Ethernet
 
-**1.1.4-alpha**, a [NEMESIS](https://github.com/xwtk/hmg_nemesis) package
+**1.3.2-alpha**, a [NEMESIS](https://github.com/xwtk/hmg_nemesis) package
 
 Wired internet for the head unit through a USB Ethernet adapter, by DHCP, next to wireless CarPlay.
 For kernel `3.18.24-tcc` on `tcc803x` (EV6, Ioniq 5) and `tcc897x`.
 
-**Status: early, but working in one car**: a 2022 Kia EV6 (`tcc803x`) with an ASIX AX88179 adapter (`0b95:1790`). There,
-1.1.4-alpha connects, the NEMESIS store works over the cable, and with *App compatibility* on so do Gen5W YouTube App and
-Gen5W Web Browser. Wireless CarPlay and Kia Connect keep working. Jellyfin on GEN5W does not work. Realtek adapters and `tcc897x` units have only been tested in an emulator or
-not at all.
+**Status: early, but working in one car**: a 2022 Kia EV6 (`tcc803x`) with an ASIX AX88179 adapter (`0b95:1790`).
+There, it connects, the NEMESIS store works over the cable, and with *App compatibility* on so do Gen5W
+YouTube App and Gen5W Web Browser. Wireless CarPlay and Kia Connect keep working. Jellyfin on GEN5W does not work.
+Realtek adapters and `tcc897x` units have only been tested in an emulator or not at all. **Installed beside YAWL USB
+Tether 0.2.5** it works in the same car, with an iPad mini and the cable one after the other. YAWL AA Tunnel was installed
+there as well, but switched off. A phone and the cable at the same time, and AA Tunnel in use, have only been tested in the
+emulator.
 
 > [!WARNING]
 > **Use at your own risk.** This changes software in your car and runs as root on its head unit.
@@ -40,7 +43,7 @@ Makers change chips between revisions, so check the USB ID on a PC. The other en
 
 ## Install
 
-1. Unzip `gen5w-usb-ethernet-1.1.4-alpha.zip` to the root of a FAT32 stick: `NEMESIS.data` and `packages/`.
+1. Unzip `gen5w-usb-ethernet-1.3.2-alpha.zip` to the root of a FAT32 stick: `NEMESIS.data` and `packages/`.
 2. Parked, plug it into the USB data port and install through NEMESIS. Take the stick out.
 3. Plug in the adapter with the router on, and restart the head unit.
 4. After an update from 1.0-alpha, restart once more: it can leave DNS choices behind that only a restart clears.
@@ -108,6 +111,9 @@ What it cannot do:
 - It sees only the head unit. The car's telematics unit has its own connection.
 - A root program that sends DNS queries itself to the modem's own DNS servers is not stopped. To any other server it is.
 
+Without the cable, names that added apps look up lead nowhere, because Android would ask by the modem. When the car is on a Wi-Fi
+network and uses that for the internet, lookups are left to Android and work as usual.
+
 If a Kia Connect feature fails, uninstall the package to see whether it is the cause, and open an issue with the report,
 which counts what was refused.
 
@@ -129,11 +135,39 @@ for them. It is off by default. **Restart the head unit after changing it.**
 
 For developers, without any of this: the cable is `ethusb0`, the first default route in `/proc/net/route`.
 
+## Beside YAWL
+
+[YAWL USB Tether](https://github.com/alexkozler/Gen5W-YAWL-USB-Tether) and [YAWL AA Tunnel](https://github.com/alexkozler/Gen5W-YAWL-AA-Tunnel)
+by Alex Kozler bring a phone's internet to the head unit, by USB or by wireless Android Auto. Either can be installed beside this
+package (made for 0.2.5 and 0.3.4). It needs no setting, and nothing of YAWL is changed or stopped.
+
+| | The head unit uses |
+| --- | --- |
+| Cable with internet, with or without a phone | the cable |
+| Cable without internet (a satellite dish in a garage), and a phone | the phone |
+| Only the phone | the phone |
+| Neither | the modem, for the car's own software only |
+
+- **USB devices:** the drivers here take only the adapters listed above, by their USB ID. Phones, hotspots and everything else are
+  left alone.
+- With a phone there, the cable is checked every 30 seconds (can it reach 1.1.1.1 or 8.8.8.8 on port 443?). After two failures it
+  stands by: it keeps its address and nothing else. It is used again after the check has worked twice. So a change takes up to
+  about a minute and a half, and connections that are open at that moment break.
+- While a phone is in use, all public internet goes by it, the car's own software too. That is how YAWL works. The modem guard stays
+  on, but until YAWL is connected, names that apps look up may go by the modem: from when the phone is plugged in, or from when
+  Android Auto starts with AA Tunnel switched on.
+- While the cable is in use, USB Tether says that the phone is ready and another connection is used first. It takes over when the
+  cable goes.
+- AA Tunnel tries to connect once, when Android Auto starts. If the cable is in use at that moment, it cannot. When the cable goes,
+  this package asks it to try again, with the same message that its own app sends when Android Auto starts (`build/look.c`).
+- USB Tether and AA Tunnel do not work at the same time. That is between the two.
+- App compatibility is for the cable only.
+- Cable and a phone on USB at the same time need a USB hub, which has not been tried in a car.
+
 ## Known limits
 
-- Do not run it together with another package that brings internet to the head unit by its own default route and DNS, such as
-  [YAWL USB Tether](https://github.com/alexkozler/Gen5W-YAWL-USB-Tether) (a phone's USB tethering) or YAWL AA Tunnel.
-  Running alongside YAWL will be looked into.
+- Do not run it together with another package that brings internet to the head unit by its own default route and DNS. The
+  exceptions are YAWL USB Tether and YAWL AA Tunnel, see above.
 - **Some apps say there is no internet**, although the cable works: see App compatibility.
 - The head unit may still say that the USB device or its media is not supported. The drivers now keep the adapter's arrival
   from every other program, but only once they are loaded, some seconds into the start.
@@ -147,16 +181,17 @@ Needs Ubuntu 24.04 on x86-64: a PC, a VM or WSL2. Keep the folder on the Linux s
 
 ```sh
 sudo bash build/setup.sh    # once: compilers
-bash build.sh               # dist/gen5w-usb-ethernet-1.1.4-alpha.zip
+bash build.sh               # dist/gen5w-usb-ethernet-1.3.2-alpha.zip
 ```
 
 Or with Docker: `docker build -t usbeth . && docker run --rm -v "$PWD:/src" usbeth`. (The Docker way has not been run.)
 
 Test without a car: an emulated ARM board with this kernel, a USB adapter, and stand-ins for the hotspot, `eth0`,
-the modem and a strict firewall.
+the modem and a strict firewall. It also fetches and builds YAWL USB Tether and YAWL AA Tunnel themselves, to run beside them.
+They are not part of the package.
 
 ```sh
-sudo apt-get install qemu-system-arm cpio curl
+sudo apt-get install qemu-system-arm cpio curl gcc-arm-linux-gnueabihf autoconf automake libtool pkg-config
 sudo bash test/setup.sh     # once
 sudo bash test.sh
 ```

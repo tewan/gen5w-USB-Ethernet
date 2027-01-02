@@ -23,6 +23,7 @@ fi
 # ---- the car
 $b ifconfig lo 127.0.0.1 up
 mk() { $B ip link add dev "$1" type dummy 2>/dev/null || $b ip link add "$1" type dummy; $B ip link set dev $1 up; $B ip addr add $2 dev $1; }
+for p in /sys/class/net/eth*; do if [ "$(cat $p/address)" = 02:00:00:00:00:50 ]; then $B ip link set dev ${p##*/} name wlan0; fi; done
 for p in /sys/class/net/eth*; do $B ip link set dev ${p##*/} name rmnet0; done   # a second link that works: the modem
 mk wlan0 192.168.0.1/24          # the CarPlay hotspot
 mk eth0 192.168.0.123/24         # the car's own wired interface
@@ -36,7 +37,7 @@ iptables -A OUTPUT -o rmnet0 -j ACCEPT; iptables -A OUTPUT -o wlan0 -j ACCEPT; i
 iptables -A INPUT -i rmnet0 -m state --state ESTABLISHED,RELATED -j ACCEPT
 iptables -N NEM_WPP; iptables -A NEM_WPP -i wlan0 -s 192.168.0.0/24 -p tcp --dport 7000 -j ACCEPT; iptables -I INPUT 1 -j NEM_WPP
 iptables -A FORWARD -i wlan0 -o rmnet0 -j ACCEPT
-$B ip rule add pref 32765 from 100.99.0.0/16 lookup 61   # one of Android's, where the package also puts two
+$B ip rule add pref 32764 from 100.99.0.0/16 lookup 61   # one of Android's, where the package also puts two
 fw() { iptables -S; ip6tables -S; iptables -t mangle -S; iptables -t nat -S; }
 main > /tmp/main.before; fw > /tmp/fw.before; cat /proc/sys/net/ipv4/conf/rmnet0/rp_filter > /tmp/rp.before; $B ip rule show > /tmp/rule.before
 
@@ -57,6 +58,7 @@ silent() { # uid: nothing at all leaves by the modem
     for _ in 1 2 3; do $b timeout 1 /bin/as $1 $b wget -q -O - http://203.0.113.5:8099/hello.txt >/dev/null 2>&1; done
     m1=$(($(tx rmnet0) - m0)); echo "uid $1 sent $m1 bytes"; [ $m1 -lt 60 ]
 }
+cut_up() { read -r u _ < /proc/uptime; echo ${u%%.*}; }
 modem_only_kia() {
     ok "$1: Kia's apps reach the internet by the modem" by 10003 rmnet0
     ok "$1: Android's system user too" by 1000 rmnet0
@@ -71,6 +73,7 @@ modem_only_kia() {
     ok "$1: the guard says it is complete" $b grep -qx "Only the car's own software may use it" $A/run/modem
 }
 
+if [ $S = yawl ] || [ $S = tunnel ]; then . /$S.sh; echo END; exit; fi
 # ---- the real drivers, then the emulated adapter's
 sh $A/scripts/check.sh; ok "install check accepts this platform" [ $? = 0 ]
 # a network that lets no DNS through, whatever the machine under the emulator can reach
@@ -177,8 +180,20 @@ ok "NEMESIS Manager sees the modem again" manager rmnet0
 $B ip rule show > /tmp/now; ok "rules gone" $b cmp /tmp/rule.before /tmp/now
 ok "DNS back on the modem" [ "$($b grep setdefaultif /tmp/ndc | $b tail -1)" = "resolver setdefaultif rmnet0" ]
 modem_only_kia "unplugged"
+$b ip link add wlan1 type dummy; $B ip link set dev wlan1 up; $B ip addr add 10.9.9.2/24 dev wlan1
+$B ip route prepend default via 10.9.9.1 dev wlan1
+sleep 10
+no "the car's own Wi-Fi: lookups are left to it" $b grep -q nemnone0 /tmp/ndcmap
+ok "the car's own Wi-Fi: an added app sends nothing by the modem" silent 10050
+ok "the car's own Wi-Fi: the guard says it is complete" $b grep -qx "Only the car's own software may use it" $A/run/modem
+$B ip link del wlan1; sleep 10
+ok "Wi-Fi gone: added apps' lookups lead nowhere again" $b grep -q "nemnone0 10050 10050" /tmp/ndcmap
 echo "HOST: plug"
+( while ! $B ip route show | $b grep -q "^default.*ethusb0"; do $b usleep 200000; done; cat /tmp/ndcmap > /tmp/ndcmap.seen ) &
 ok "reconnects when plugged in again" wait_for "Connected: " 60
+sleep 3; ok "NEMESIS Manager's lookups were on the cable before it could see the cable" $b grep -q "ethusb0 10005 10005" /tmp/ndcmap.seen
+t=$(cut_up); $b timeout 30 $b nc -w 20 192.0.2.1 53 </dev/null >/dev/null 2>&1; t=$(($(cut_up) - t)); echo "$t s"
+ok "a lookup that still asks nowhere fails at once" [ $t -le 3 ]
 ok "page loads again" get 203.0.113.5
 
 # Android puts its own DNS and routes back
@@ -187,9 +202,10 @@ $B ip rule del pref 7720; iptables -D INPUT -j NEM_USBETH
 # and the modem reconnects, with its default route in front
 $B ip route del default dev rmnet0; $B ip route prepend default via 100.77.12.33 dev rmnet0
 iptables -F NEM_GUARD; iptables -t mangle -D OUTPUT -o ethusb+ -j NEM_KIA
-sleep 45
+for _ in $($b seq 1 90); do manager ethusb0 > /dev/null && break; sleep 1; done; sleep 15
 ok "puts back the modem guard" iptables -C NEM_GUARD -m owner --socket-exists -j REJECT
 ok "Kia's apps are back on the modem" by 10003 rmnet0
+cat /tmp/svc
 ok "the cable's default route is first again" manager ethusb0
 ok "a phone's own internet still as before" phone
 ok "puts back a rule that went missing" via 203.0.113.5 ethusb0
@@ -206,7 +222,8 @@ main > /tmp/now; ok "stopped: car's routes as before" $b cmp /tmp/main.before /t
 fw | $b grep -v NEM_GUARD > /tmp/now; ok "stopped: firewall as before" $b cmp /tmp/fw.before /tmp/now
 ok "stopped: the modem is still guarded" silent 10050
 ok "stopped: Kia's apps still reach the internet" by 10003 rmnet0
-no "stopped: DHCP client gone" $b pgrep -f udhcpc
+running() { for p in /proc/[0-9]*/cmdline; do case $($b tr "\000" " " < $p 2>/dev/null) in *busybox*tr*) ;; *$1*) echo $p; return 0 ;; esac; done; return 1; }
+no "stopped: DHCP client gone" running udhcpc
 ok "app compatibility is off by default" [ -z "$($b ls /tmp | $b grep '^prop')" ]
 
 # ---- app compatibility

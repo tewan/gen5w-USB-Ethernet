@@ -20,6 +20,10 @@ if [ ! -f "$w/zImage" ]; then
     yes "" 2>/dev/null | mk oldconfig >/dev/null 2>&1 || true
     # old section flags that a current assembler refuses
     grep -rlE '#alloc' "$k/arch/arm" | xargs sed -i -E 's/, *#alloc, *#execinstr/, "ax"/; s/, *#alloc/, "a"/'
+    # The emulated controller fails at once where a real one needs time on the wire. usbnet tries its status endpoint again
+    # at once, so unplugging could make the two go round for ever
+    sed -i 's/^\t\tif (!ep) {$/\t\tif (!ep \&\& type == PIPE_INTERRUPT)\n\t\t\tcontinue;\n&/' "$k/drivers/usb/gadget/udc/dummy_hcd.c"
+    grep -q 'type == PIPE_INTERRUPT)$' "$k/drivers/usb/gadget/udc/dummy_hcd.c"
     mk -j"$(nproc)" zImage > "$w/kernel.log" 2>&1 || { tail -20 "$w/kernel.log"; exit 1; }
     cp "$k/arch/arm/boot/zImage" "$w/zImage"
 fi
@@ -33,7 +37,7 @@ for old, new in (("FLAG_ETHER | ", ""), ("static const struct driver_info\tcdc_i
                  ("#include <linux/usb/usbnet.h>", '#include <linux/usb/usbnet.h>\n#include "gen5w.h"'),
                  ("usbnet_probe,", "gen5w_probe,"), ("module_usb_driver(", "GEN5W_USB_DRIVER("),
                  # by its ID, as the shipped drivers know their adapters, and not only by its class
-                 ("products[] = {", "products[] = {\n{ USB_DEVICE_AND_INTERFACE_INFO(0x0525, 0xa4a2, USB_CLASS_COMM, USB_CDC_SUBCLASS_ETHERNET, USB_CDC_PROTO_NONE),\n\t.driver_info = (unsigned long)&cdc_info },"), ("usbnet_disconnect,", "gen5w_disconnect,")):
+                 ("products[] = {", "products[] = {\n{ USB_DEVICE_AND_INTERFACE_INFO(0x0525, 0xa4a2, USB_CLASS_COMM, USB_CDC_SUBCLASS_ETHERNET, USB_CDC_PROTO_NONE),\n\t.driver_info = (unsigned long)&cdc_info },\n{ } };\nstatic const struct usb_device_id not_used[] __maybe_unused = {"), ("usbnet_disconnect,", "gen5w_disconnect,")):
     assert old in s, old
     s = s.replace(old, new, 1)
 open(sys.argv[1], "w").write(s)
@@ -86,9 +90,30 @@ int main(int c, char **v) /* answers every question on the given address with 20
 }
 C
 ${CROSS}gcc -static -o "$w/dnsd" "$m/dnsd.c"
+# a phone: gadgetfs beside the kernel's own configfs, and the program that plays it
+g=$w/gadgetfs; rm -rf "$g"; mkdir "$g"
+sed -E 's/^(\t\tfd->f_op = &ep0?_io_operations;)/\1 fd->f_mode |= FMODE_CAN_READ | FMODE_CAN_WRITE;/' "$k/drivers/usb/gadget/legacy/inode.c" > "$g/gadgetfs.c" # broken in this release
+echo 'obj-m := gadgetfs.o' > "$g/Makefile"
+mk M="$g" modules 2>&1 | grep -v 'Symbol version' || true
+${CROSS}gcc -static -pthread -o "$w/phone" "$root/test/phone.c"
+# YAWL USB Tether and YAWL AA Tunnel themselves (AGPL-3.0), to run beside it. Only for the tests: nothing of them is in this package.
+# Needs: apt-get install gcc-arm-linux-gnueabihf autoconf automake libtool pkg-config
+y=$w/yawl
+if [ ! -f "$y/aa-tunnel" ]; then
+    rm -rf "$y"; mkdir "$y"
+    get() { git init -q "$y/$1"; git -C "$y/$1" fetch -q --depth 1 "$2" "$3"; git -C "$y/$1" -c advice.detachedHead=false checkout -q FETCH_HEAD; }
+    get src https://github.com/alexkozler/Gen5W-YAWL-USB-Tether fbeed8598d82f9009d15b78972104f8bc416df0e   # 0.2.5
+    get libusb https://github.com/libusb/libusb 15a7ebb4d426c5ce196684347d2b7cafad862626
+    (cd "$y/libusb"; autoreconf -fi; ./configure --host=arm-linux-gnueabihf --prefix="$y/usb" --disable-udev --disable-shared --enable-static
+        make -j"$(nproc)" install) > "$y/log" 2>&1 || { tail "$y/log"; exit 1; }
+    arm-linux-gnueabihf-gcc -Os -std=c11 -static "$y"/src/native/*.c -I"$y/usb/include/libusb-1.0" "$y/usb/lib/libusb-1.0.a" -pthread -o "$y/usb-tether"
+    get aa https://github.com/alexkozler/Gen5W-YAWL-AA-Tunnel d57b83b1731eb6e2c916b0238a8522e41f3f7779   # 0.3.4
+    arm-linux-gnueabihf-gcc -O2 -static "$y/aa/native/internet.c" -o "$y/aa-tunnel"
+fi
 base=http://ports.ubuntu.com/ubuntu-ports
 for c in main universe; do curl -sfL "$base/dists/noble/$c/binary-armhf/Packages.gz" | gzip -d; done > "$w/Packages"
-for p in iptables libxtables12 libip4tc2 libip6tc2 libc6 busybox-static mksh libmnl0 libnftnl11 libnetfilter-conntrack3 libnfnetlink0 libgcc-s1; do
+for p in iptables libxtables12 libip4tc2 libip6tc2 libc6 busybox-static mksh libmnl0 libnftnl11 libnetfilter-conntrack3 libnfnetlink0 libgcc-s1 \
+    iproute2 libbpf1 libbsd0 libmd0 libcap2 libcap2-bin libelf1t64 libselinux1 libpcre2-8-0 zlib1g libzstd1 libtirpc3t64 libdb5.3t64; do
     f=$(grep -A40 -x "Package: $p" "$w/Packages" | grep -m1 '^Filename: '); f=${f#Filename: }
     [ -f "$w/debs/${f##*/}" ] || curl -sfL -o "$w/debs/${f##*/}" "$base/$f"
 done

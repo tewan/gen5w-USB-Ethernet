@@ -176,7 +176,10 @@ public final class Front extends Binder {
         return l;
     }
 
-    /** The cable's interface if it is the default route: the first of the lowest metric, as the kernel picks it. */
+    /**
+     * The cable's interface if it is the default route: the first of the lowest metric, as the kernel picks it.
+     * Not counting a phone's by YAWL USB Tether or YAWL AA Tunnel, which may stand in front although the cable is used (svc/yawl.sh).
+     */
     static String cable() {
         if (always) return "ethusb0";
         String best = null;
@@ -187,7 +190,8 @@ public final class Front extends Binder {
             r.readLine();
             for (String l; (l = r.readLine()) != null; ) {
                 String[] f = l.trim().split("\\s+");
-                if (f.length < 8 || !f[1].equals("00000000") || !f[7].equals("00000000")) continue;
+                if (f.length < 8 || !f[1].equals("00000000") || !f[7].equals("00000000")
+                        || f[0].equals("usbtether0") || f[0].equals("enyawl0")) continue;
                 long m = Long.parseLong(f[6]);
                 if (m < metric) {
                     metric = m;
